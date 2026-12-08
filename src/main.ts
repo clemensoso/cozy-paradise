@@ -10,7 +10,11 @@ import {
   Eye,
   EyeOff,
   FolderOpen,
-  CircleLetterC,
+  Layout3D,
+  LayoutAll,
+  LayoutPlan,
+  LayoutSplit,
+  LogoC,
   icon,
   Info,
   Magnet,
@@ -46,7 +50,7 @@ function h<K extends keyof HTMLElementTagNameMap>(
 const name = (id: string) => catalog.get(id)?.name ?? id;
 const fmt = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 1 });
 
-$('#brand-logo').append(icon(CircleLetterC, 26));
+$('#brand-logo').append(icon(LogoC, 38, 1.95));
 
 // ------------------------------------------------------------------ panel sizes
 
@@ -287,6 +291,7 @@ pages.get('hilfe')!.append(
       helpRow('Zehn Schritte', 'Shift', 'Pfeil'),
       helpRow('Auswahl aufheben', 'Esc'),
       helpRow('Panelbreite zurücksetzen', 'Doppelklick Trenner'),
+      helpRow('Layout wechseln', '1', '2', '3', '4'),
     ),
   ),
 );
@@ -465,4 +470,60 @@ window.addEventListener('keydown', (e) => {
     store.moveTo(id, p.x + m[0], p.y + m[1]);
     e.preventDefault();
   }
+});
+
+// ------------------------------------------------------------------ panel layout switcher
+
+type LayoutMode = 'all' | 'split' | 'plan' | '3d';
+const layouts: { id: LayoutMode; label: string; key: string; icon: IconNode; show: [boolean, boolean, boolean] }[] = [
+  { id: 'all', label: 'Editor, Grundriss und 3D', key: '1', icon: LayoutAll, show: [true, true, true] },
+  { id: 'split', label: 'Split: Grundriss und 3D', key: '2', icon: LayoutSplit, show: [false, true, true] },
+  { id: 'plan', label: 'Editor und Grundriss', key: '3', icon: LayoutPlan, show: [true, true, false] },
+  { id: '3d', label: 'Nur 3D', key: '4', icon: Layout3D, show: [false, false, true] },
+];
+const LAYOUT_KEY = 'cozy-paradise:layout-mode';
+let layout: LayoutMode = (localStorage.getItem(LAYOUT_KEY) as LayoutMode) || 'all';
+if (!layouts.some((l) => l.id === layout)) layout = 'all';
+
+const panelEls = [$('#panel-editor'), $('#panel-plan'), $('#panel-3d')];
+const splitters = [...document.querySelectorAll<HTMLElement>('.splitter')];
+const layoutSwitch = $('#layout-switch');
+const brandPill = $('#brand');
+const planLeft = $('#panel-plan .top-left');
+const planRight = $('#panel-plan .top-right');
+const viewLeft = $('#panel-3d .top-left');
+const viewRight = $('#panel-3d .top-right');
+
+for (const l of layouts) {
+  const b = h('button', { class: 'icon-btn', type: 'button', role: 'radio', 'data-layout': l.id, 'data-tip': `${l.label} (${l.key})`, 'aria-label': l.label }, icon(l.icon, 20));
+  b.addEventListener('click', () => setLayout(l.id));
+  layoutSwitch.append(b);
+}
+
+function setLayout(mode: LayoutMode) {
+  layout = mode;
+  localStorage.setItem(LAYOUT_KEY, mode);
+  const show = layouts.find((l) => l.id === mode)!.show;
+  app.dataset.layout = mode;
+  panelEls.forEach((p, i) => p.classList.toggle('is-collapsed', !show[i]));
+  splitters[0].classList.toggle('is-collapsed', !(show[0] && show[1]));
+  splitters[1].classList.toggle('is-collapsed', !(show[1] && show[2]));
+  layoutSwitch.querySelectorAll<HTMLElement>('[data-layout]').forEach((b) => {
+    const on = b.dataset.layout === mode;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-checked', String(on));
+  });
+  // brand + switcher sit top-left in the first visible view, file actions top-right in the last
+  if (show[1]) planLeft.prepend(brandPill, layoutSwitch);
+  else viewLeft.prepend(brandPill, layoutSwitch);
+  if (show[2]) viewRight.prepend(fileBar);
+  else planRight.append(fileBar);
+}
+setLayout(layout);
+
+window.addEventListener('keydown', (e) => {
+  const tag = (e.target as HTMLElement).tagName;
+  if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;
+  const l = layouts.find((x) => x.key === e.key);
+  if (l) setLayout(l.id);
 });

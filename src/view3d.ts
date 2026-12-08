@@ -3,7 +3,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { room } from './data/room';
 import { doorSwing, findEdge, footprintSize, polygonBounds, wallParam, wallSpans } from './geometry';
 import type { WallSpan } from './geometry';
-import { icon, MoveDownLeft, MoveDownRight, MoveUpLeft, MoveUpRight, PersonStanding, Scan } from './icons';
+import { icon, ViewCorner, ViewEye, ViewTop } from './icons';
 import type { IconNode } from 'lucide';
 import { buildModel, mat } from './models';
 import { catalog, Store } from './state';
@@ -13,6 +13,8 @@ import { catalog, Store } from './state';
 interface CameraView {
   name: string;
   icon: IconNode;
+  /** Quarter turns applied to the icon (corner views share one drawing). */
+  iconTurns?: number;
   /** Direction from the room centre to the camera (orbit views). */
   dir?: THREE.Vector3;
   up?: THREE.Vector3;
@@ -393,14 +395,14 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
   // --- cameras
   const camera = new THREE.PerspectiveCamera(40, 1, 8, 6000);
   const views: CameraView[] = [
-    { name: 'Ecke Tür', icon: MoveUpLeft, dir: new THREE.Vector3(1, 1.15, 1) },
-    { name: 'Ecke Fenster unten', icon: MoveUpRight, dir: new THREE.Vector3(-1, 1.15, 1) },
-    { name: 'Ecke Fenster oben', icon: MoveDownRight, dir: new THREE.Vector3(-1, 1.15, -1) },
-    { name: 'Ecke Vorsprung', icon: MoveDownLeft, dir: new THREE.Vector3(1, 1.15, -1) },
-    { name: 'Von oben', icon: Scan, dir: new THREE.Vector3(0, 1, 0), up: new THREE.Vector3(0, 0, -1) },
+    { name: 'Ecke Tür', icon: ViewCorner, dir: new THREE.Vector3(1, 1.15, 1) },
+    { name: 'Ecke Fenster unten', icon: ViewCorner, iconTurns: 1, dir: new THREE.Vector3(-1, 1.15, 1) },
+    { name: 'Ecke Fenster oben', icon: ViewCorner, iconTurns: 2, dir: new THREE.Vector3(-1, 1.15, -1) },
+    { name: 'Ecke Vorsprung', icon: ViewCorner, iconTurns: 3, dir: new THREE.Vector3(1, 1.15, -1) },
+    { name: 'Von oben', icon: ViewTop, dir: new THREE.Vector3(0, 1, 0), up: new THREE.Vector3(0, 0, -1) },
     {
       name: 'Augenhöhe Tür',
-      icon: PersonStanding,
+      icon: ViewEye,
       eye: new THREE.Vector3(527, 165, 385),
       target: new THREE.Vector3(150, 120, 140),
       fov: 66,
@@ -453,7 +455,9 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
     btn.className = 'icon-btn';
     btn.dataset.tip = v.name;
     btn.setAttribute('aria-label', v.name);
-    btn.appendChild(icon(v.icon, 19));
+    const ic = icon(v.icon, 22);
+    if (v.iconTurns) ic.style.transform = `rotate(${v.iconTurns * 90}deg)`;
+    btn.appendChild(ic);
     btn.addEventListener('click', () => {
       viewIndex = i;
       applyView();

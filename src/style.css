@@ -74,6 +74,35 @@ button {
   flex: 1 1 0;
 }
 
+/* panel layouts: collapsed panels shrink to nothing, the others take the space */
+.panel,
+.splitter {
+  transition:
+    flex-basis 0.35s cubic-bezier(0.3, 0.7, 0.2, 1),
+    flex-grow 0.35s cubic-bezier(0.3, 0.7, 0.2, 1),
+    opacity 0.25s,
+    visibility 0s linear 0s;
+}
+body.resizing .panel,
+body.resizing .splitter {
+  transition: none;
+}
+.is-collapsed {
+  flex: 0 0 0px !important;
+  min-width: 0 !important;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    flex-basis 0.35s cubic-bezier(0.3, 0.7, 0.2, 1),
+    flex-grow 0.35s cubic-bezier(0.3, 0.7, 0.2, 1),
+    opacity 0.2s,
+    visibility 0s linear 0.35s;
+}
+.app[data-layout='plan'] #panel-plan {
+  flex: 1 1 0;
+}
+
 .splitter {
   flex: 0 0 14px;
   display: flex;
@@ -189,11 +218,24 @@ body.resizing .panel {
   right: 18px;
 }
 
-.brand {
-  padding: 6px 20px 6px 6px;
-  gap: 12px;
+.brand,
+.pill.label {
+  padding: 6px;
+  gap: 0;
   font-size: 15px;
+  font-weight: 500;
+}
+/* text after a chip/logo carries its own spacing, so the pill stays symmetric when the text is hidden */
+.brand .brand-text,
+.pill.label > span {
+  padding: 0 18px 0 12px;
   font-weight: 600;
+}
+.pill.label > span {
+  font-weight: 500;
+}
+.pill.label > span:empty {
+  display: none;
 }
 .brand .logo {
   width: 44px;
@@ -204,12 +246,6 @@ body.resizing .panel {
   display: grid;
   place-items: center;
 }
-.pill.label {
-  padding: 6px 20px 6px 6px;
-  gap: 14px;
-  font-size: 15px;
-  font-weight: 500;
-}
 .pill.label b {
   display: inline-flex;
   align-items: center;
@@ -219,12 +255,10 @@ body.resizing .panel {
   border-radius: 999px;
   font-weight: 600;
 }
-.pill.info {
-  height: 56px;
-  padding: 0 20px;
-  font-size: 15px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
+
+/* layout switcher (segmented, like the Buch/Kalender switch) */
+.segment-pill .icon-btn.active {
+  background: var(--accent);
 }
 
 /* tooltips */
@@ -253,25 +287,23 @@ body.resizing .panel {
 
 .tabs {
   flex: none;
+  display: flex;
   margin: 18px 18px 0;
-  align-self: flex-start;
-  max-width: calc(100% - 36px);
   overflow-x: auto;
   scrollbar-width: none;
 }
 .tabs .pill-btn {
+  flex: 1 1 0;
+  justify-content: center;
   padding: 0 12px;
   gap: 6px;
 }
 .tabs::-webkit-scrollbar {
   display: none;
 }
-@container (max-width: 430px) {
+@container (max-width: 400px) {
   .tabs .pill-btn span {
     display: none;
-  }
-  .tabs .pill-btn {
-    padding: 0 14px;
   }
 }
 
@@ -711,7 +743,8 @@ svg.plan {
     gap: 12px;
     padding: 10px;
   }
-  .splitter {
+  .splitter,
+  .is-collapsed {
     display: none;
   }
   .editor,
