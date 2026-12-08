@@ -1,0 +1,239 @@
+import { defaultLayout, furniture } from './data/furniture';
+import { room } from './data/room';
+import {
+  doorSwing,
+  fixtureRect,
+  footprint,
+  footprintSize,
+  rectHitsSwing,
+  rectInsidePolygon,
+  rectsOverlap,
+} from './geometry';
+import type { FurnitureDef, LayoutFile, Placement, Settings } from './types';
+
+const STORAGE_KEY = 'cozy-paradise:v1';
+
+export const catalog = new Map<string, FurnitureDef>(furniture.map((f) => [f.id, f]));
+
+const defaultSettings: Settings = {
+  snap: true,
+  gridSize: 5,
+  collideWalls: true,
+  collideFurniture: true,
+  respectDoorSwing: true,
+  showDimensions: true,
+};
+
+type Listener = () => void;
+
+function clonePlacements(list: Placement[]): Placement[] {
+  return list.map((p) => ({ ...p }));
+}
+
+/** Merge a (possibly partial or outdated) list of placements with the catalogue. */
+function normalize(items: Placement[]): Placement[] {
+  const byId = new Map(items.map((p) => [p.id, p]));
+  return furniture.map((f) => {
+    const p = byId.get(f.id) ?? defaultLayout.find((d) => d.id === f.id);
+    if (p) return { id: f.id, x: p.x, y: p.y, rot: ((p.rot % 4) + 4) % 4, hidden: !!p.hidden };
+    return { id: f.id, x: 100, y: 100, rot: 0, hidden: true };
+  });
+}
+
+export class Store {
+  placements: Placement[];
+  settings: Settings;
+  selected: string | null = null;
+  message: { text: string; at: number } | null = null;
+  private listeners = new Set<Listener>();
+  private swings = room.doors.filter((d) => d.opensInward).map((d) => doorSwing(d, room.outline));
+  private fixtures = room.fixtures.map(fixtureRect);
+
+  constructor() {
+    let placements = clonePlacements(defaultLayout);
+    let settings = { ...defaultSettings };
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw);
+        if (Array.isArray(saved.items)) placements = saved.items;
+        if (saved.settings) settings = { ...settings, ...saved.settings };
+      }
+    } catch {
+      /* ignore broken storage */
+    }
+    this.placements = normalize(placements);
+    this.settings = settings;
+  }
+
+  subscribe(fn: Listener): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  private emit() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ items: this.placements, settings: this.settings }));
+    } catch {
+      /* storage full or disabled */
+    }
+    this.listeners.forEach((fn) => fn());
+  }
+
+  get(id: string): Placement | undefined {
+    return this.placements.find((p) => p.id === id);
+  }
+
+  notify(text: string) {
+    this.message = { text, at: Date.now() };
+    this.emit();
+  }
+
+  select(id: string | null) {
+    if (this.selected === id) return;
+    this.selected = id;
+    this.emit();
+  }
+
+  setSettings(patch: Partial<Settings>) {
+    this.settings = { ...this.settings, ...patch };
+    this.emit();
+  }
+
+  /** Is the placement allowed under the rules that are switched on? */
+  isAllowed(cand: Placement): boolean {
+    const def = catalog.get(cand.id);
+    if (!def) return false;
+    const r = footprint(def, cand);
+    const s = this.settings;
+    if (s.collideWalls) {
+      if (!rectInsidePolygon(r, room.outline)) return false;
+      if (this.fixtures.some((f) => rectsOverlap(r, f))) return false;
+    }
+    if (def.floor) return true;
+    if (s.collideFurniture) {
+      for (const o of this.placements) {
+        if (o.id === cand.id || o.hidden) continue;
+        const odef = catalog.get(o.id);
+        if (!odef || odef.floor) continue;
+        if (rectsOverlap(r, footprint(odef, o))) return false;
+      }
+    }
+    if (s.respectDoorSwing && this.swings.some((sw) => rectHitsSwing(r, sw))) return false;
+    return true;
+  }
+
+  private snapPlacement(p: Placement): Placement {
+    if (!this.settings.snap) return p;
+    const def = catalog.get(p.id)!;
+    const [sx, sy] = footprintSize(def, p.rot);
+    const g = this.settings.gridSize;
+    const xs = new Set<number>(room.outline.map((v) => v.x));
+    const ys = new Set<number>(room.outline.map((v) => v.y));
+    for (const o of this.placements) {
+      if (o.id === p.id || o.hidden) continue;
+      const r = footprint(catalog.get(o.id)!, o);
+      xs.add(r.minX).add(r.maxX);
+      ys.add(r.minY).add(r.maxY);
+    }
+    const snapAxis = (min: number, size: number, lines: Set<number>) => {
+      let best = Math.round(min / g) * g;
+      let bestDist = Infinity;
+      // magnet: align an edge with a wall or another piece when close
+      for (const l of lines) {
+        for (const cand of [l, l - size]) {
+          const d = Math.abs(cand - min);
+          if (d < Math.max(g, 4) && d < bestDist) {
+            best = cand;
+            bestDist = d;
+          }
+        }
+      }
+      return best;
+    };
+    const minX = snapAxis(p.x - sx / 2, sx, xs);
+    const minY = snapAxis(p.y - sy / 2, sy, ys);
+    return { ...p, x: minX + sx / 2, y: minY + sy / 2 };
+  }
+
+  /** Move a piece towards the desired centre, respecting snapping and active collisions. */
+  moveTo(id: string, x: number, y: number) {
+    const p = this.get(id);
+    if (!p) return;
+    const target = this.snapPlacement({ ...p, x, y });
+    if (target.x === p.x && target.y === p.y) return;
+    const free = !this.isAllowed(p); // currently stuck in a conflict: let it move out freely
+    const candidates = [target, { ...p, x: target.x }, { ...p, y: target.y }];
+    const next = candidates.find((c) => free || this.isAllowed(c));
+    if (!next || (next.x === p.x && next.y === p.y)) return;
+    Object.assign(p, { x: next.x, y: next.y });
+    this.emit();
+  }
+
+  /** Rotate by quarter turns (+1 = clockwise). Nudges the piece nearby if it no longer fits. */
+  rotate(id: string, dir: number) {
+    const p = this.get(id);
+    if (!p) return;
+    const rotated = this.snapPlacement({ ...p, rot: (((p.rot + dir) % 4) + 4) % 4 });
+    if (this.isAllowed(rotated) || !this.isAllowed(p)) {
+      Object.assign(p, rotated);
+      this.emit();
+      return;
+    }
+    const step = this.settings.snap ? this.settings.gridSize : 5;
+    const offsets: [number, number][] = [];
+    for (let dx = -120; dx <= 120; dx += step)
+      for (let dy = -120; dy <= 120; dy += step) offsets.push([dx, dy]);
+    offsets.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+    for (const [dx, dy] of offsets) {
+      const c = { ...rotated, x: rotated.x + dx, y: rotated.y + dy };
+      if (this.isAllowed(c)) {
+        Object.assign(p, c);
+        this.emit();
+        return;
+      }
+    }
+    this.notify('Kein Platz zum Drehen – erst etwas verschieben.');
+  }
+
+  setHidden(id: string, hidden: boolean) {
+    const p = this.get(id);
+    if (!p) return;
+    p.hidden = hidden;
+    if (hidden && this.selected === id) this.selected = null;
+    this.emit();
+  }
+
+  resetLayout() {
+    this.placements = normalize(clonePlacements(defaultLayout));
+    this.selected = null;
+    this.emit();
+  }
+
+  exportLayout(): LayoutFile {
+    return {
+      app: 'cozy-paradise',
+      version: 1,
+      savedAt: new Date().toISOString(),
+      items: clonePlacements(this.placements),
+    };
+  }
+
+  /** Returns an error message, or null on success. */
+  importLayout(data: unknown): string | null {
+    if (!data || typeof data !== 'object' || !Array.isArray((data as LayoutFile).items)) {
+      return 'Keine gültige Layout-Datei.';
+    }
+    const items: Placement[] = [];
+    for (const it of (data as LayoutFile).items) {
+      if (!it || typeof it.id !== 'string' || !catalog.has(it.id)) continue;
+      if (![it.x, it.y, it.rot].every((n) => typeof n === 'number' && Number.isFinite(n))) continue;
+      items.push({ id: it.id, x: it.x, y: it.y, rot: Math.round(it.rot), hidden: !!it.hidden });
+    }
+    if (items.length === 0) return 'Die Datei enthält keine bekannten Möbel.';
+    this.placements = normalize(items);
+    this.selected = null;
+    this.emit();
+    return null;
+  }
+}

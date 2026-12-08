@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Cozy Paradise – Möbel-Layout</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='3' y='6' width='26' height='20' rx='2' fill='%23f3efe8' stroke='%2333302c' stroke-width='3'/><rect x='8' y='11' width='9' height='10' fill='%23e0662f'/></svg>" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <div class="brand">Cozy Paradise <span>Möbel-Layout</span></div>
+        <div class="toggles" id="toggles"></div>
+        <div class="actions">
+          <button id="btn-export" type="button">Export</button>
+          <label class="button" for="file-import">Import</label>
+          <input id="file-import" type="file" accept="application/json,.json" hidden />
+          <button id="btn-reset" type="button" class="subtle">Zurücksetzen</button>
+        </div>
+      </header>
+
+      <aside class="sidebar">
+        <section>
+          <h2>Möbel</h2>
+          <ul id="furniture-list" class="furniture-list"></ul>
+        </section>
+        <section id="selection" class="selection"></section>
+        <section id="conflicts" class="conflicts"></section>
+        <section class="help">
+          <h2>Bedienung</h2>
+          <ul>
+            <li><b>Ziehen</b> verschiebt</li>
+            <li><b>R</b> / Doppelklick dreht 90° (mit Shift zurück)</li>
+            <li><b>Pfeiltasten</b> schieben im Raster</li>
+            <li><b>Esc</b> hebt die Auswahl auf</li>
+          </ul>
+        </section>
+      </aside>
+
+      <section class="pane pane-2d">
+        <div class="pane-title">Grundriss</div>
+        <div id="plan" class="plan-wrap"></div>
+      </section>
+
+      <section class="pane pane-3d">
+        <div class="pane-title">3D</div>
+        <div id="view3d" class="view3d"></div>
+        <div id="views" class="view-bar"></div>
+      </section>
+
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
