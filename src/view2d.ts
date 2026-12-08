@@ -12,6 +12,7 @@ import {
   wallSpans,
 } from './geometry';
 import type { WallSpan } from './geometry';
+import { rugCanvas } from './rugs';
 import { catalog, Store } from './state';
 import type { FurnitureDef, Point } from './types';
 
@@ -89,6 +90,12 @@ function drawSymbol(g: SVGGElement, def: FurnitureDef) {
     case 'sideboard':
     case 'nightstand':
       el('line', { x1: -w / 2, x2: w / 2, y1: -d / 2 + 3, y2: -d / 2 + 3, ...line }, g);
+      break;
+    case 'pouf':
+      for (let i = 1; i < 4; i++) el('line', { x1: -w / 2 + 8, x2: w / 2 - 8, y1: -d / 2 + (d * i) / 4, y2: -d / 2 + (d * i) / 4, ...line }, g);
+      break;
+    case 'round-cabinet':
+      el('circle', { r: w / 2 - 5, ...line }, g);
       break;
     case 'plant':
       el('circle', { r: Math.min(w, d) * 0.4, ...fillLine }, g);
@@ -221,14 +228,20 @@ export function createPlan2D(container: HTMLElement, store: Store) {
       y: -def.d / 2,
       width: def.w,
       height: def.d,
-      rx: def.kind === 'rug' ? 2 : 1.5,
+      rx: def.kind === 'round-cabinet' ? def.w / 2 : def.kind === 'rug' ? 2 : def.kind === 'pouf' ? 14 : 1.5,
       class: 'item-body',
       fill: tint(def.color, def.floor ? 0.55 : 0.35),
       stroke: darken(def.color, 0.38),
     }, rotor);
-    drawSymbol(rotor, def);
-    // front marker
-    el('line', { x1: -def.w / 2 + 4, x2: def.w / 2 - 4, y1: def.d / 2 - 2, y2: def.d / 2 - 2, class: 'front-mark' }, rotor);
+    const pattern = rugCanvas(def);
+    if (pattern) {
+      el('image', { href: pattern.toDataURL(), x: -def.w / 2, y: -def.d / 2, width: def.w, height: def.d, preserveAspectRatio: 'none', opacity: 0.9 }, rotor);
+    } else {
+      drawSymbol(rotor, def);
+    }
+    // front marker (not for pieces without a clear front)
+    if (!['rug', 'pouf', 'round-cabinet'].includes(def.kind))
+      el('line', { x1: -def.w / 2 + 4, x2: def.w / 2 - 4, y1: def.d / 2 - 2, y2: def.d / 2 - 2, class: 'front-mark' }, rotor);
     const label = el('text', { class: 'item-label' }, root);
     label.textContent = def.name;
     items.set(p.id, { root, rotor, label, def });

@@ -94,6 +94,8 @@ export type FurnitureKind =
   | 'open-wardrobe'
   | 'glass-table'
   | 'sideboard-shelf'
+  | 'round-cabinet'
+  | 'pouf'
   | 'box';
 
 export interface FurnitureDef {

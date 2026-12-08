@@ -28,11 +28,23 @@ export const furniture: FurnitureDef[] = [
   { id: 'bett', name: 'Bett (Malm 140×200)', kind: 'bed', w: 156, d: 209, h: 100, color: '#c9a47b', accent: '#f3f1ec', variant: 'malm' },
   // Bent glass coffee table with a second level; size estimated
   { id: 'couchtisch', name: 'Glas-Couchtisch', kind: 'glass-table', w: 110, d: 60, h: 40, color: '#d6ece5' },
+  // Round white container with two sliding fronts (Componibili style, Ø 42 cm)
+  { id: 'nachttisch-rund', name: 'Nachttisch rund', kind: 'round-cabinet', w: 42, d: 42, h: 40, color: '#f3f2ee' },
+  // Square brown nightstand with drawers; size estimated
+  { id: 'nachttisch-braun', name: 'Nachttisch braun', kind: 'nightstand', w: 40, d: 35, h: 55, color: '#6e4a32' },
+  // Togo-style ottoman, white; size estimated
+  { id: 'hocker', name: 'Hocker (Togo)', kind: 'pouf', w: 87, d: 100, h: 36, color: '#efeeea' },
+  // Rugs: lie on the floor, ignored by furniture collisions. Slightly different heights so they stack cleanly.
+  { id: 'teppich-perser', name: 'Teppich Perser', kind: 'rug', w: 140, d: 200, h: 1.2, color: '#8b2e2a', variant: 'persian', floor: true },
+  { id: 'teppich-lohals', name: 'Teppich Lohals', kind: 'rug', w: 160, d: 230, h: 1.0, color: '#c4a274', variant: 'jute', floor: true },
+  { id: 'teppich-streifen', name: 'Teppich gestreift', kind: 'rug', w: 80, d: 150, h: 0.8, color: '#ece6da', variant: 'stripes', floor: true },
 ];
 
 /** Starting layout. x/y = centre of the footprint, rot = quarter turns clockwise. */
 export const defaultLayout: Placement[] = [
-  { id: 'bett', x: 278, y: 104.5, rot: 0 },
+  { id: 'bett', x: 243, y: 104.5, rot: 0 },
+  { id: 'nachttisch-rund', x: 142, y: 21, rot: 0 },
+  { id: 'nachttisch-braun', x: 346, y: 17.5, rot: 0 },
   { id: 'pax-1', x: 418, y: 25, rot: 0 },
   { id: 'pax-2', x: 518, y: 25, rot: 0 },
   { id: 'teak-schrank', x: 557, y: 120, rot: 1 },
@@ -41,4 +53,8 @@ export const defaultLayout: Placement[] = [
   { id: 'besta', x: 105, y: 399, rot: 2 },
   { id: 'sofa', x: 344, y: 372.5, rot: 2 },
   { id: 'couchtisch', x: 344, y: 280, rot: 2 },
+  { id: 'hocker', x: 450, y: 265, rot: 0 },
+  { id: 'teppich-lohals', x: 345, y: 300, rot: 1 },
+  { id: 'teppich-perser', x: 118, y: 300, rot: 1 },
+  { id: 'teppich-streifen', x: 370, y: 135, rot: 0 },
 ];

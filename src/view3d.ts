@@ -3,26 +3,12 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { room } from './data/room';
 import { doorSwing, findEdge, footprintSize, polygonBounds, wallParam, wallSpans } from './geometry';
 import type { WallSpan } from './geometry';
-import { icon, ViewCorner, ViewEye, ViewTop } from './icons';
+import { icon, Rotate3d, ViewEye, ViewTop } from './icons';
 import type { IconNode } from 'lucide';
 import { buildModel, mat } from './models';
 import { catalog, Store } from './state';
 
 // Plan (x, y) maps to world (x, z). y is up. Units: cm.
-
-interface CameraView {
-  name: string;
-  icon: IconNode;
-  /** Quarter turns applied to the icon (corner views share one drawing). */
-  iconTurns?: number;
-  /** Direction from the room centre to the camera (orbit views). */
-  dir?: THREE.Vector3;
-  up?: THREE.Vector3;
-  /** Fixed eye position + target (eye-level views). */
-  eye?: THREE.Vector3;
-  target?: THREE.Vector3;
-  fov?: number;
-}
 
 /** Old wooden floorboards (Dielen): long planks with grain. */
 function plankTexture(): THREE.CanvasTexture {
@@ -393,85 +379,163 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
   scene.add(selection);
 
   // --- cameras
+  // 'orbit': camera circles the room at a fixed elevation, angle set by the slider or by dragging the view.
+  // 'top' and 'eye' are fixed views.
   const camera = new THREE.PerspectiveCamera(40, 1, 8, 6000);
-  const views: CameraView[] = [
-    { name: 'Ecke Tür', icon: ViewCorner, dir: new THREE.Vector3(1, 1.15, 1) },
-    { name: 'Ecke Fenster unten', icon: ViewCorner, iconTurns: 1, dir: new THREE.Vector3(-1, 1.15, 1) },
-    { name: 'Ecke Fenster oben', icon: ViewCorner, iconTurns: 2, dir: new THREE.Vector3(-1, 1.15, -1) },
-    { name: 'Ecke Vorsprung', icon: ViewCorner, iconTurns: 3, dir: new THREE.Vector3(1, 1.15, -1) },
-    { name: 'Von oben', icon: ViewTop, dir: new THREE.Vector3(0, 1, 0), up: new THREE.Vector3(0, 0, -1) },
-    {
-      name: 'Augenhöhe Tür',
-      icon: ViewEye,
-      eye: new THREE.Vector3(527, 165, 385),
-      target: new THREE.Vector3(150, 120, 140),
-      fov: 66,
-    },
+  type Mode = 'orbit' | 'top' | 'eye';
+  const VIEW_KEY = 'cozy-paradise:camera';
+  const corners = [
+    { deg: 45, name: 'Ecke Tür' },
+    { deg: 135, name: 'Ecke Fenster unten' },
+    { deg: 225, name: 'Ecke Fenster oben' },
+    { deg: 315, name: 'Ecke Vorsprung' },
   ];
-  let viewIndex = 0;
+  const ELEVATION = Math.atan2(1.15, Math.SQRT2);
+  let mode: Mode = 'orbit';
+  let azimuth = 45;
+  try {
+    const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}');
+    if (['orbit', 'top', 'eye'].includes(saved.mode)) mode = saved.mode;
+    if (Number.isFinite(saved.azimuth)) azimuth = saved.azimuth;
+  } catch {
+    /* ignore */
+  }
+  const norm = (deg: number) => ((deg % 360) + 360) % 360;
+  const angleDiff = (a: number, c: number) => Math.abs(((a - c + 540) % 360) - 180);
+
+  function viewName(): string {
+    if (mode === 'top') return 'Von oben';
+    if (mode === 'eye') return 'Augenhöhe Tür';
+    const c = corners.find((k) => angleDiff(azimuth, k.deg) < 0.5);
+    return c ? c.name : `${Math.round(azimuth)}°`;
+  }
+
+  // floating bar: orbit slider | top | eye
+  const sliderWrap = document.createElement('label');
+  sliderWrap.className = 'orbit';
+  sliderWrap.dataset.tip = 'Kamera drehen (auch durch Ziehen im Bild)';
+  sliderWrap.append(icon(Rotate3d, 20));
+  const slider = document.createElement('input');
+  slider.type = 'range';
+  slider.min = '0';
+  slider.max = '360';
+  slider.step = '1';
+  slider.setAttribute('aria-label', 'Kamera drehen');
+  sliderWrap.append(slider);
+  const ticks = document.createElement('span');
+  ticks.className = 'orbit-ticks';
+  for (const c of corners) {
+    const t = document.createElement('i');
+    t.style.left = `${(c.deg / 360) * 100}%`;
+    t.title = c.name;
+    ticks.append(t);
+  }
+  sliderWrap.append(ticks);
+  const divider = document.createElement('span');
+  divider.className = 'divider';
+  const fixedBtn = (m: Mode, label: string, node: IconNode) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'icon-btn';
+    btn.dataset.tip = label;
+    btn.dataset.mode = m;
+    btn.setAttribute('aria-label', label);
+    btn.append(icon(node, 22));
+    btn.addEventListener('click', () => setMode(m));
+    return btn;
+  };
+  viewBar.append(sliderWrap, divider, fixedBtn('top', 'Von oben', ViewTop), fixedBtn('eye', 'Augenhöhe Tür', ViewEye));
+
+  slider.addEventListener('input', () => {
+    let a = Number(slider.value);
+    // gentle magnet to the four corner views
+    for (const c of corners) if (angleDiff(a, c.deg) <= 3) a = c.deg;
+    setOrbit(a);
+  });
+
+  function setOrbit(deg: number) {
+    mode = 'orbit';
+    azimuth = norm(deg);
+    applyView();
+  }
+  function setMode(m: Mode) {
+    mode = m;
+    applyView();
+  }
 
   function applyView() {
-    const v = views[viewIndex];
     const w = container.clientWidth || 1;
     const h = container.clientHeight || 1;
     camera.aspect = w / h;
-    camera.fov = v.fov ?? 40;
-    camera.up.copy(v.up ?? new THREE.Vector3(0, 1, 0));
-    if (v.eye && v.target) {
-      camera.position.copy(v.eye);
-      camera.lookAt(v.target);
-    } else if (v.dir) {
-      const target = center.clone().setY(v.up ? 0 : 70);
-      const vf = THREE.MathUtils.degToRad(camera.fov);
-      const hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
-      let dist: number;
-      if (v.up) {
-        const hw = (b.maxX - b.minX) / 2 + maxT + 10;
-        const hd = (b.maxY - b.minY) / 2 + maxT + 10;
-        // wall tops are closer to the camera than the floor
-        dist = Math.max(hd / Math.tan(vf / 2), hw / Math.tan(hf / 2)) + H;
-      } else {
-        const R = Math.hypot((b.maxX - b.minX) / 2 + maxT * 0.5, (b.maxY - b.minY) / 2 + maxT * 0.5, H / 2) * 0.9;
-        dist = R / Math.sin(Math.min(vf, hf) / 2);
-      }
-      camera.position.copy(target).addScaledVector(v.dir.clone().normalize(), dist);
+    camera.fov = mode === 'eye' ? 66 : 40;
+    camera.up.set(0, 1, 0);
+    const vf = THREE.MathUtils.degToRad(camera.fov);
+    const hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
+    if (mode === 'eye') {
+      camera.position.set(527, 165, 385);
+      camera.lookAt(150, 120, 140);
+    } else if (mode === 'top') {
+      camera.up.set(0, 0, -1);
+      const hw = (b.maxX - b.minX) / 2 + maxT + 10;
+      const hd = (b.maxY - b.minY) / 2 + maxT + 10;
+      // wall tops are closer to the camera than the floor
+      const dist = Math.max(hd / Math.tan(vf / 2), hw / Math.tan(hf / 2)) + H;
+      camera.position.set(center.x, dist, center.z + 0.01);
+      camera.lookAt(center.x, 0, center.z);
+    } else {
+      const target = center.clone().setY(70);
+      const R = Math.hypot((b.maxX - b.minX) / 2 + maxT * 0.5, (b.maxY - b.minY) / 2 + maxT * 0.5, H / 2) * 0.9;
+      const dist = R / Math.sin(Math.min(vf, hf) / 2);
+      const a = THREE.MathUtils.degToRad(azimuth);
+      const dir = new THREE.Vector3(Math.cos(a) * Math.cos(ELEVATION), Math.sin(ELEVATION), Math.sin(a) * Math.cos(ELEVATION));
+      camera.position.copy(target).addScaledVector(dir, dist);
       camera.lookAt(target);
     }
     camera.updateProjectionMatrix();
     // hide walls standing between camera and room (incl. their skirting, windows and curtains)
     spans.forEach((sp, i) => {
       const side = (camera.position.x - sp.a.x) * sp.n.x + (camera.position.z - sp.a.y) * sp.n.y;
-      wallGroups[i].visible = !!v.up || side <= 1;
+      wallGroups[i].visible = mode === 'top' || side <= 1;
     });
-    viewBar.querySelectorAll('button').forEach((btn, i) => btn.classList.toggle('active', i === viewIndex));
+    // UI state
+    slider.value = String(Math.round(azimuth));
+    slider.style.setProperty('--pct', `${(azimuth / 360) * 100}%`);
+    sliderWrap.classList.toggle('active', mode === 'orbit');
+    viewBar.querySelectorAll<HTMLElement>('[data-mode]').forEach((btn) => btn.classList.toggle('active', btn.dataset.mode === mode));
     const label = document.getElementById('view-name');
-    if (label) label.textContent = v.name;
+    if (label) label.textContent = viewName();
+    localStorage.setItem(VIEW_KEY, JSON.stringify({ mode, azimuth }));
     render();
   }
 
-  views.forEach((v, i) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'icon-btn';
-    btn.dataset.tip = v.name;
-    btn.setAttribute('aria-label', v.name);
-    const ic = icon(v.icon, 22);
-    if (v.iconTurns) ic.style.transform = `rotate(${v.iconTurns * 90}deg)`;
-    btn.appendChild(ic);
-    btn.addEventListener('click', () => {
-      viewIndex = i;
-      applyView();
-    });
-    viewBar.appendChild(btn);
-  });
-
-  // --- picking
+  // --- picking + drag to orbit
   const raycaster = new THREE.Raycaster();
-  let downAt: { x: number; y: number } | null = null;
-  renderer.domElement.addEventListener('pointerdown', (e) => (downAt = { x: e.clientX, y: e.clientY }));
-  renderer.domElement.addEventListener('pointerup', (e) => {
-    if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;
-    const rect = renderer.domElement.getBoundingClientRect();
+  let down: { x: number; y: number; az: number; id: number; dragging: boolean } | null = null;
+  const canvas = renderer.domElement;
+  canvas.style.touchAction = 'none';
+  canvas.addEventListener('pointerdown', (e) => {
+    down = { x: e.clientX, y: e.clientY, az: azimuth, id: e.pointerId, dragging: false };
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!down || e.pointerId !== down.id) return;
+    const dx = e.clientX - down.x;
+    if (!down.dragging && Math.abs(dx) > 5) {
+      down.dragging = true;
+      canvas.setPointerCapture(e.pointerId);
+      canvas.classList.add('orbiting');
+    }
+    if (down.dragging) setOrbit(down.az - dx * 0.35);
+  });
+  const endDrag = () => {
+    canvas.classList.remove('orbiting');
+    down = null;
+  };
+  canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener('pointerup', (e) => {
+    const wasDrag = down?.dragging;
+    endDrag();
+    if (wasDrag) return;
+    const rect = canvas.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     raycaster.setFromCamera(ndc, camera);
     const hits = raycaster.intersectObjects([...models.values()].filter((m) => m.visible), true);

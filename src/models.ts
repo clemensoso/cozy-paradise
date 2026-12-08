@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { rugCanvas } from './rugs';
 import type { FurnitureDef } from './types';
 
 // Low-poly furniture. Every model is centred on its footprint, stands on y = 0,
@@ -441,6 +443,78 @@ function shelf(g: THREE.Group, f: FurnitureDef) {
 
 // ---------------------------------------------------------------- misc
 
+/** Rug with a procedural pattern on top. */
+function rug(g: THREE.Group, f: FurnitureDef) {
+  const h = Math.max(0.6, f.h);
+  const canvas = rugCanvas(f);
+  const side = mat(f.color, 1);
+  let top: THREE.Material = side;
+  if (canvas) {
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    top = new THREE.MeshStandardMaterial({ map: tex, roughness: 1 });
+  }
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(f.w, h, f.d), [side, side, top, side, side, side]);
+  mesh.position.y = h / 2;
+  g.add(mesh);
+}
+
+/** Round stackable container with sliding fronts and finger holes (Componibili style). */
+function roundCabinet(g: THREE.Group, f: FurnitureDef) {
+  const r = Math.min(f.w, f.d) / 2;
+  const body = new THREE.MeshStandardMaterial({ color: f.color, roughness: 0.35 });
+  const dark = mat('#2a2a2a', 0.6);
+  const seg = 40;
+  const base = 2;
+  cyl(g, r - 2, r - 2, base, 0, 0, 0, dark, seg);
+  const tiers = 2;
+  const th = (f.h - base - 2) / tiers;
+  for (let i = 0; i < tiers; i++) {
+    const y = base + i * th;
+    cyl(g, r, r, th - 0.6, 0, y, 0, body, seg);
+    // groove between tiers
+    cyl(g, r - 0.8, r - 0.8, 0.6, 0, y + th - 0.6, 0, mat('#cfcdc7', 0.5), seg);
+    // sliding front: slightly proud curved panel with a finger hole
+    const front = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.4, r + 0.4, th - 5, seg, 1, true, -0.95, 1.9), body);
+    front.position.set(0, y + th / 2 - 0.3, 0);
+    g.add(front);
+    const hole = new THREE.Mesh(new THREE.CircleGeometry(2.4, 20), dark);
+    hole.position.set(r * 0.32, y + th / 2, Math.sqrt((r + 0.5) ** 2 - (r * 0.32) ** 2));
+    hole.rotation.y = Math.asin(0.32);
+    g.add(hole);
+  }
+  // lid with a lip
+  cyl(g, r, r, 2, 0, f.h - 2, 0, body, seg);
+  cyl(g, r - 2.5, r - 2.5, 0.4, 0, f.h, 0, mat('#e6e4df', 0.4), seg);
+}
+
+/** Low, puffy ottoman with quilted rolls (Togo style). */
+function pouf(g: THREE.Group, f: FurnitureDef) {
+  const m = new THREE.MeshStandardMaterial({ color: f.color, roughness: 1 });
+  const baseH = f.h * 0.55;
+  const base = new THREE.Mesh(new RoundedBoxGeometry(f.w, baseH, f.d, 4, Math.min(12, baseH / 2 - 0.5)), m);
+  base.position.y = baseH / 2;
+  g.add(base);
+  const rolls = 4;
+  const rr = (f.h - baseH * 0.55) / 2;
+  const depth = f.d / rolls;
+  for (let i = 0; i < rolls; i++) {
+    const roll = new THREE.Mesh(new THREE.CapsuleGeometry(rr, f.w - 2 * rr - 4, 6, 14), m);
+    roll.rotation.z = Math.PI / 2;
+    roll.scale.set(1, 1, (depth / (2 * rr)) * 1.08);
+    roll.position.set(0, f.h - rr, -f.d / 2 + depth * (i + 0.5));
+    g.add(roll);
+  }
+  // pinched seams on the sides
+  for (const s of [-1, 1]) {
+    const seam = new THREE.Mesh(new THREE.CapsuleGeometry(rr * 0.55, f.d - 2 * rr, 4, 10), m);
+    seam.rotation.x = Math.PI / 2;
+    seam.position.set(s * (f.w / 2 - rr * 0.4), baseH * 0.6, 0);
+    g.add(seam);
+  }
+}
+
 function plant(g: THREE.Group, f: FurnitureDef) {
   const r = Math.min(f.w, f.d) / 2;
   const potH = Math.min(f.h * 0.3, 40);
@@ -507,10 +581,16 @@ export function buildModel(f: FurnitureDef): THREE.Group {
       sideboardShelf(g, f);
       break;
     case 'nightstand':
-      sideboard(g, f, 2);
+      sideboard(g, f, f.h > 50 ? 3 : 2);
       break;
     case 'rug':
-      box(g, f.w, Math.max(0.6, f.h), f.d, 0, 0, 0, mat(f.color, 1));
+      rug(g, f);
+      break;
+    case 'round-cabinet':
+      roundCabinet(g, f);
+      break;
+    case 'pouf':
+      pouf(g, f);
       break;
     case 'plant':
       plant(g, f);

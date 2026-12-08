@@ -256,6 +256,136 @@ body.resizing .panel {
   font-weight: 600;
 }
 
+/* compact info pills at the top of the views */
+.top-left,
+.top-right {
+  top: 14px;
+}
+.top-left {
+  left: 14px;
+}
+.top-right {
+  right: 14px;
+}
+.top-left .pill,
+.top-right .pill {
+  padding: 4px;
+}
+.top-left .pill,
+.top-right .pill,
+.top-right .pill-btn {
+  font-size: 14px;
+}
+.top-left .icon-btn,
+.top-right .icon-btn,
+.brand .logo {
+  width: 36px;
+  height: 36px;
+}
+.brand .logo svg {
+  width: 31px;
+  height: 31px;
+}
+.top-right .pill-btn {
+  height: 36px;
+  padding: 0 13px;
+  gap: 7px;
+}
+.pill.label b {
+  height: 36px;
+  padding: 0 12px;
+}
+.brand .brand-text,
+.pill.label > span {
+  padding: 0 14px 0 10px;
+}
+
+/* camera orbit slider in the 3D view bar */
+.orbit {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 14px 0 12px;
+  border-radius: 999px;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.orbit.active {
+  color: var(--ink);
+}
+.orbit input[type='range'] {
+  --pct: 12.5%;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 220px;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--ink) var(--pct), var(--soft-2) var(--pct));
+  cursor: pointer;
+  margin: 0;
+}
+.orbit:not(.active) input[type='range'] {
+  background: var(--soft-2);
+}
+.orbit input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ink);
+  border: 3px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+.orbit input[type='range']::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ink);
+  border: 3px solid #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+.orbit:not(.active) input[type='range']::-webkit-slider-thumb {
+  background: #9a9893;
+}
+/* corner marks under the track */
+.orbit-ticks {
+  position: absolute;
+  left: 51px;
+  right: 23px;
+  top: 50%;
+  height: 0;
+  pointer-events: none;
+}
+.orbit-ticks i {
+  position: absolute;
+  top: 7px;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: #b9b6b0;
+}
+#views .divider {
+  width: 1px;
+  height: 24px;
+  background: var(--line);
+  margin: 0 4px;
+}
+#view3d canvas {
+  cursor: grab;
+}
+#view3d canvas.orbiting {
+  cursor: grabbing;
+}
+@container (max-width: 560px) {
+  .orbit input[type='range'] {
+    width: 130px;
+  }
+}
+
 /* layout switcher (segmented, like the Buch/Kalender switch) */
 .segment-pill .icon-btn.active {
   background: var(--accent);

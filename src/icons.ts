@@ -17,6 +17,7 @@ export {
   MoveUpRight,
   PersonStanding,
   RotateCcw,
+  Rotate3d,
   RotateCw,
   Ruler,
   Scan,
