@@ -5,6 +5,7 @@ import {
   findEdge,
   footprint,
   footprintSize,
+  sizedDef,
   polygonBounds,
   wallDistances,
   wallParam,
@@ -113,6 +114,29 @@ function drawSymbol(g: SVGGElement, def: FurnitureDef) {
     default:
       break;
   }
+}
+
+/** Body, pattern or symbol and front mark of a piece, in its local (unrotated) frame. */
+function drawItemBody(rotor: SVGGElement, def: FurnitureDef) {
+  el('rect', {
+    x: -def.w / 2,
+    y: -def.d / 2,
+    width: def.w,
+    height: def.d,
+    rx: def.kind === 'round-cabinet' ? def.w / 2 : def.kind === 'rug' ? 2 : def.kind === 'pouf' ? 14 : 1.5,
+    class: 'item-body',
+    fill: tint(def.color, def.floor ? 0.55 : 0.35),
+    stroke: darken(def.color, 0.38),
+  }, rotor);
+  const pattern = rugCanvas(def);
+  if (pattern) {
+    el('image', { href: pattern.toDataURL(), x: -def.w / 2, y: -def.d / 2, width: def.w, height: def.d, preserveAspectRatio: 'none', opacity: 0.9 }, rotor);
+  } else {
+    drawSymbol(rotor, def);
+  }
+  // front marker (not for pieces without a clear front)
+  if (!['rug', 'pouf', 'round-cabinet', 'curtain'].includes(def.kind))
+    el('line', { x1: -def.w / 2 + 4, x2: def.w / 2 - 4, y1: def.d / 2 - 2, y2: def.d / 2 - 2, class: 'front-mark' }, rotor);
 }
 
 interface ItemView {
@@ -241,28 +265,11 @@ export function createPlan2D(container: HTMLElement, store: Store) {
     const root = el('g', { class: 'item', 'data-id': p.id }, gItems);
     root.style.color = darken(def.color, 0.38);
     const rotor = el('g', {}, root);
-    el('rect', {
-      x: -def.w / 2,
-      y: -def.d / 2,
-      width: def.w,
-      height: def.d,
-      rx: def.kind === 'round-cabinet' ? def.w / 2 : def.kind === 'rug' ? 2 : def.kind === 'pouf' ? 14 : 1.5,
-      class: 'item-body',
-      fill: tint(def.color, def.floor ? 0.55 : 0.35),
-      stroke: darken(def.color, 0.38),
-    }, rotor);
-    const pattern = rugCanvas(def);
-    if (pattern) {
-      el('image', { href: pattern.toDataURL(), x: -def.w / 2, y: -def.d / 2, width: def.w, height: def.d, preserveAspectRatio: 'none', opacity: 0.9 }, rotor);
-    } else {
-      drawSymbol(rotor, def);
-    }
-    // front marker (not for pieces without a clear front)
-    if (!['rug', 'pouf', 'round-cabinet', 'curtain'].includes(def.kind))
-      el('line', { x1: -def.w / 2 + 4, x2: def.w / 2 - 4, y1: def.d / 2 - 2, y2: def.d / 2 - 2, class: 'front-mark' }, rotor);
+    const sized = sizedDef(def, p);
+    drawItemBody(rotor, sized);
     const label = el('text', { class: 'item-label' }, root);
     label.textContent = def.name;
-    items.set(p.id, { root, rotor, label, def });
+    items.set(p.id, { root, rotor, label, def: sized });
   }
 
   // --- interaction
@@ -332,6 +339,12 @@ export function createPlan2D(container: HTMLElement, store: Store) {
     for (const p of store.placements) {
       const v = items.get(p.id);
       if (!v) continue;
+      const base = catalog.get(p.id)!;
+      if (base.resize && sizedDef(base, p).w !== v.def.w) {
+        v.def = sizedDef(base, p);
+        v.rotor.replaceChildren();
+        drawItemBody(v.rotor, v.def);
+      }
       v.root.style.display = p.hidden ? 'none' : '';
       v.root.setAttribute('transform', `translate(${p.x} ${p.y})`);
       v.rotor.setAttribute('transform', `rotate(${p.rot * 90})`);

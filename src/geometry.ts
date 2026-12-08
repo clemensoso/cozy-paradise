@@ -6,8 +6,13 @@ export function footprintSize(def: FurnitureDef, rot: number): [number, number] 
   return rot % 2 === 1 ? [def.d, def.w] : [def.w, def.d];
 }
 
+/** Catalogue entry with the placement's own width applied (resizable pieces). */
+export function sizedDef(def: FurnitureDef, p: Placement): FurnitureDef {
+  return def.resize && p.w && p.w !== def.w ? { ...def, w: p.w } : def;
+}
+
 export function footprint(def: FurnitureDef, p: Placement): Rect {
-  const [sx, sy] = footprintSize(def, p.rot);
+  const [sx, sy] = footprintSize(sizedDef(def, p), p.rot);
   return { minX: p.x - sx / 2, minY: p.y - sy / 2, maxX: p.x + sx / 2, maxY: p.y + sy / 2 };
 }
 

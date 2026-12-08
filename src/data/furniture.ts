@@ -35,7 +35,7 @@ export const furniture: FurnitureDef[] = [
   // Togo-style ottoman, white; size estimated
   { id: 'hocker', name: 'Hocker (Togo)', kind: 'pouf', w: 87, d: 100, h: 36, color: '#efeeea', desc: 'Fußablage im Togo-Stil, weiß' },
   // Curtain on a ceiling track in front of both PAX (2 × 100 cm), floor to ceiling (room height 350)
-  { id: 'vorhang-schrank', name: 'Vorhang Kleiderschrank', kind: 'curtain', w: 200, d: 10, h: 350, color: '#e4dccf', desc: 'Deckenschiene, bis unter die Decke' },
+  { id: 'vorhang-schrank', name: 'Vorhang Kleiderschrank', kind: 'curtain', w: 200, d: 10, h: 350, color: '#e4dccf', desc: 'Deckenschiene, bis unter die Decke', resize: { min: 60, max: 560, step: 5 } },
   // Rugs: lie on the floor, ignored by furniture collisions. Slightly different heights so they stack cleanly.
   { id: 'teppich-perser', name: 'Teppich Perser', kind: 'rug', w: 140, d: 200, h: 1.2, color: '#8b2e2a', variant: 'persian', floor: true, desc: 'Perser, rot mit Medaillon' },
   { id: 'teppich-lohals', name: 'Teppich Lohals', kind: 'rug', w: 160, d: 230, h: 1.0, color: '#c4a274', variant: 'jute', floor: true, desc: 'IKEA LOHALS, Jute' },

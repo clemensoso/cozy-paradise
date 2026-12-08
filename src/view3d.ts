@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { room } from './data/room';
-import { doorSwing, findEdge, footprintSize, polygonBounds, wallParam, wallSpans } from './geometry';
+import { doorSwing, findEdge, footprintSize, polygonBounds, sizedDef, wallParam, wallSpans } from './geometry';
 import type { WallSpan } from './geometry';
 import { icon, Rotate3d, ViewEye, ViewTop, ZoomIn } from './icons';
 import type { IconNode } from 'lucide';
 import { buildModel, mat, pleatGeometry } from './models';
 import { catalog, Store } from './state';
+import type { Placement } from './types';
 
 // Plan (x, y) maps to world (x, z). y is up. Units: cm.
 
@@ -409,19 +410,33 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
       g.add(bar);
     }
     g.traverse((o) => (o.castShadow = o.receiveShadow = true));
-    scene.add(g);
+    // belongs to the wall it stands against, so it hides together with that wall
+    const cx = f.x + f.sx / 2;
+    const cy = f.y + f.sy / 2;
+    let best = 0;
+    let bestDist = Infinity;
+    spans.forEach((sp, i) => {
+      const t = Math.max(0, Math.min(sp.len, (cx - sp.a.x) * sp.u.x + (cy - sp.a.y) * sp.u.y));
+      const d = Math.hypot(sp.a.x + sp.u.x * t - cx, sp.a.y + sp.u.y * t - cy);
+      if (d < bestDist) [best, bestDist] = [i, d];
+    });
+    wallGroups[best].add(g);
   }
 
   // --- furniture
   const models = new Map<string, THREE.Group>();
-  for (const p of store.placements) {
+  const builtWidth = new Map<string, number>();
+  const addModel = (p: Placement) => {
     const def = catalog.get(p.id);
-    if (!def) continue;
-    const g = buildModel(def);
+    if (!def) return;
+    const sized = sizedDef(def, p);
+    const g = buildModel(sized);
     g.userData.id = p.id;
     models.set(p.id, g);
+    builtWidth.set(p.id, sized.w);
     scene.add(g);
-  }
+  };
+  store.placements.forEach(addModel);
 
   const selGeo = new THREE.BufferGeometry().setFromPoints([
     new THREE.Vector3(-0.5, 0, -0.5),
@@ -650,6 +665,16 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
 
   function update() {
     for (const p of store.placements) {
+      // resizable pieces are rebuilt when their width changes
+      const def = catalog.get(p.id);
+      if (def?.resize && sizedDef(def, p).w !== builtWidth.get(p.id)) {
+        const old = models.get(p.id);
+        if (old) {
+          scene.remove(old);
+          old.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
+        }
+        addModel(p);
+      }
       const g = models.get(p.id);
       if (!g) continue;
       g.visible = !p.hidden;
@@ -667,7 +692,7 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
     doorLeaves.forEach((g) => (g.visible = store.settings.showDoor));
     const sel = store.selected ? store.get(store.selected) : null;
     if (sel && !sel.hidden) {
-      const [sx, sy] = footprintSize(catalog.get(sel.id)!, sel.rot);
+      const [sx, sy] = footprintSize(sizedDef(catalog.get(sel.id)!, sel), sel.rot);
       selection.visible = true;
       selection.position.set(sel.x, 1.5, sel.y);
       selection.scale.set(sx + 4, 1, sy + 4);

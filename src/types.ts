@@ -118,6 +118,8 @@ export interface FurnitureDef {
   floor?: boolean;
   /** Short description for the furniture cards. */
   desc?: string;
+  /** Width can be changed per placement (slider in the editor). */
+  resize?: { min: number; max: number; step: number };
   /** A switched-on lamp that belongs to the piece (sits on or in it). */
   lamp?: 'globe' | 'mushroom' | 'desk';
 }
@@ -129,6 +131,8 @@ export interface Placement {
   y: number;
   rot: number;
   hidden?: boolean;
+  /** Custom width for resizable pieces (overrides the catalogue width). */
+  w?: number;
 }
 
 export interface LayoutFile {

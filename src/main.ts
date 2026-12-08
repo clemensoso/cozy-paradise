@@ -183,6 +183,22 @@ function toggleCard(key: BoolKey, title: string, sub: string) {
 const pMoebel = pages.get('moebel')!;
 const cards = h('ul', { class: 'furniture-cards' });
 const selectionSection = h('div', { class: 'section' });
+const selectionBody = h('div', {});
+// width slider for resizable pieces; kept outside the re-rendered part so dragging it isn't interrupted
+const sizeInput = h('input', { type: 'range', class: 'range', 'aria-label': 'Breite' });
+const sizeValue = h('span', { class: 'value' });
+const sizeRow = h('div', { class: 'size-row' }, h('div', { class: 'row' }, h('span', {}, 'Breite'), sizeValue), sizeInput);
+selectionSection.append(selectionBody, sizeRow);
+sizeInput.addEventListener('input', () => {
+  if (store.selected) store.setWidth(store.selected, Number(sizeInput.value));
+});
+// on release, snap the handle back to the width that actually fits
+sizeInput.addEventListener('change', () => {
+  const p = store.selected ? store.get(store.selected) : null;
+  const def = p ? catalog.get(p.id) : null;
+  if (p && def) sizeInput.value = String(p.w ?? def.w);
+  sizeInput.blur();
+});
 const conflictSection = h('div', { class: 'section' });
 const roomCount = h('span', { class: 'room-count' });
 const roomBtn = (node: IconNode, label: string, fn: () => void) => {
@@ -487,8 +503,19 @@ function render() {
 
   // selection (editor + floating bar)
   const sel = store.selected ? store.get(store.selected) : null;
-  selectionSection.replaceChildren();
+  selectionBody.replaceChildren();
   selectionSection.hidden = !sel;
+  const selDef = sel ? catalog.get(sel.id)! : null;
+  sizeRow.hidden = !selDef?.resize;
+  if (sel && selDef?.resize) {
+    const width = sel.w ?? selDef.w;
+    sizeInput.min = String(selDef.resize.min);
+    sizeInput.max = String(selDef.resize.max);
+    sizeInput.step = String(selDef.resize.step);
+    if (document.activeElement !== sizeInput) sizeInput.value = String(width);
+    sizeInput.style.setProperty('--pct', `${((width - selDef.resize.min) / (selDef.resize.max - selDef.resize.min)) * 100}%`);
+    sizeValue.textContent = `${fmt(width)} cm`;
+  }
   selBar.replaceChildren();
   if (sel) {
     const def = catalog.get(sel.id)!;
@@ -499,9 +526,9 @@ function render() {
       b.addEventListener('click', fn);
       return b;
     };
-    selectionSection.append(
+    selectionBody.append(
       sectionTitle(def.name),
-      valueRow('Maße', `${def.w} × ${def.d} × ${def.h} cm`),
+      valueRow('Maße', `${sel.w ?? def.w} × ${def.d} × ${def.h} cm`),
       valueRow('Position', `x ${Math.round(r.minX)} · y ${Math.round(r.minY)} cm`),
       valueRow('Drehung', `${sel.rot * 90}°`),
       h(

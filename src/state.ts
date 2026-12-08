@@ -9,6 +9,7 @@ import {
   fixtureRect,
   footprint,
   footprintSize,
+  sizedDef,
   rectHitsSwing,
   rectInsidePolygon,
   rectsOverlap,
@@ -50,7 +51,12 @@ function normalize(items: Placement[]): Placement[] {
   const byId = new Map(items.map((p) => [p.id, p]));
   return furniture.map((f) => {
     const p = byId.get(f.id) ?? defaultLayout.find((d) => d.id === f.id);
-    if (p) return { id: f.id, x: p.x, y: p.y, rot: ((p.rot % 4) + 4) % 4, hidden: !!p.hidden };
+    if (p) {
+      const out: Placement = { id: f.id, x: p.x, y: p.y, rot: ((p.rot % 4) + 4) % 4, hidden: !!p.hidden };
+      // custom width only for resizable pieces, within their range
+      if (f.resize && typeof p.w === 'number' && Number.isFinite(p.w)) out.w = Math.min(f.resize.max, Math.max(f.resize.min, p.w));
+      return out;
+    }
     return { id: f.id, x: 100, y: 100, rot: 0, hidden: true };
   });
 }
@@ -142,7 +148,7 @@ export class Store {
   private snapPlacement(p: Placement): Placement {
     if (!this.settings.snap) return p;
     const def = catalog.get(p.id)!;
-    const [sx, sy] = footprintSize(def, p.rot);
+    const [sx, sy] = footprintSize(sizedDef(def, p), p.rot);
     const g = this.settings.gridSize;
     const xs = new Set<number>(room.outline.map((v) => v.x));
     const ys = new Set<number>(room.outline.map((v) => v.y));
@@ -229,7 +235,7 @@ export class Store {
     const fresh = after.filter((f) => !before.includes(f));
     if (!fresh.length) return null;
     const face = fresh.sort((a, b) => contactLength(r, b) - contactLength(r, a))[0];
-    const [sx, sy] = footprintSize(def, face.rot);
+    const [sx, sy] = footprintSize(sizedDef(def, cand), face.rot);
     let { x, y } = cand;
     const clamp = (v: number, half: number) => (face.to - face.from >= 2 * half ? Math.min(Math.max(v, face.from + half), face.to - half) : v);
     if (face.axis === 'y') {
@@ -336,6 +342,39 @@ export class Store {
     this.emit();
   }
 
+  /**
+   * Change the width of a resizable piece. Grows around the centre, or from the left or right edge
+   * when that is what fits; if nothing fits, it takes the largest width that does.
+   */
+  setWidth(id: string, w: number) {
+    const p = this.get(id);
+    const def = catalog.get(id);
+    if (!p || !def?.resize) return;
+    const { min, max } = def.resize;
+    const want = Math.min(max, Math.max(min, w));
+    const cur = p.w ?? def.w;
+    if (want === cur) return;
+    const dir = want > cur ? -1 : 1;
+    for (let width = want; dir < 0 ? width > cur : width < cur; width += dir * def.resize.step) {
+      const dw = width - cur;
+      // shift along the piece's width axis: 0 = around the centre, ±dw/2 = keep one edge
+      for (const shift of [0, dw / 2, -dw / 2]) {
+        const along = p.rot % 2 === 0 ? { x: p.x + shift, y: p.y } : { x: p.x, y: p.y + shift };
+        const c: Placement = { ...p, ...along, w: width };
+        if (p.hidden || this.isAllowed(c)) {
+          Object.assign(p, c);
+          this.emit();
+          return;
+        }
+      }
+    }
+    // shrinking never makes things worse, even if the piece is already in a conflict
+    if (want < cur) {
+      p.w = want;
+      this.emit();
+    }
+  }
+
   /** Hide every piece. */
   clearRoom() {
     this.placements.forEach((p) => (p.hidden = true));
@@ -373,7 +412,7 @@ export class Store {
     for (const it of (data as LayoutFile).items) {
       if (!it || typeof it.id !== 'string' || !catalog.has(it.id)) continue;
       if (![it.x, it.y, it.rot].every((n) => typeof n === 'number' && Number.isFinite(n))) continue;
-      items.push({ id: it.id, x: it.x, y: it.y, rot: Math.round(it.rot), hidden: !!it.hidden });
+      items.push({ id: it.id, x: it.x, y: it.y, rot: Math.round(it.rot), hidden: !!it.hidden, w: typeof it.w === 'number' ? it.w : undefined });
     }
     if (items.length === 0) return 'Die Datei enthält keine bekannten Möbel.';
     this.placements = normalize(items);
