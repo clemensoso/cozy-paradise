@@ -26,6 +26,7 @@ export {
   SlidersHorizontal,
   TriangleAlert,
   Undo2,
+  ZoomIn,
 } from 'lucide';
 
 /** Lucide icon as an SVG element. */

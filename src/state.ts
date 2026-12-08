@@ -32,6 +32,7 @@ const defaultSettings: Settings = {
   showDimensions: true,
   showCurtains: true,
   showDoor: true,
+  showCornice: true,
 };
 
 type Listener = () => void;

@@ -388,9 +388,15 @@ body.resizing .panel {
 #view3d canvas.orbiting {
   cursor: grabbing;
 }
+.orbit.zoom input[type='range'] {
+  width: 110px;
+}
 @container (max-width: 560px) {
   .orbit input[type='range'] {
     width: 130px;
+  }
+  .orbit.zoom input[type='range'] {
+    width: 70px;
   }
 }
 

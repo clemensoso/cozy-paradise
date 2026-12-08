@@ -3,14 +3,14 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { room } from './data/room';
 import { doorSwing, findEdge, footprintSize, polygonBounds, wallParam, wallSpans } from './geometry';
 import type { WallSpan } from './geometry';
-import { icon, Rotate3d, ViewEye, ViewTop } from './icons';
+import { icon, Rotate3d, ViewEye, ViewTop, ZoomIn } from './icons';
 import type { IconNode } from 'lucide';
 import { buildModel, mat } from './models';
 import { catalog, Store } from './state';
 
 // Plan (x, y) maps to world (x, z). y is up. Units: cm.
 
-/** Old wooden floorboards (Dielen): long planks with grain. */
+/** Brown parquet floorboards, kept calm: small tone steps between boards, fine grain, soft joints. */
 function plankTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = c.height = 1024;
@@ -19,30 +19,30 @@ function plankTexture(): THREE.CanvasTexture {
   const rh = 1024 / rows;
   let seed = 11;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  ctx.fillStyle = 'hsl(25, 36%, 37%)';
+  ctx.fillRect(0, 0, 1024, 1024);
   for (let r = 0; r < rows; r++) {
     let x = -rnd() * 900;
     while (x < 1024) {
-      const len = 700 + rnd() * 900;
-      const hue = 22 + rnd() * 8;
-      const light = 33 + rnd() * 9;
-      ctx.fillStyle = `hsl(${hue}, ${34 + rnd() * 8}%, ${light}%)`;
+      const len = 900 + rnd() * 700;
+      ctx.fillStyle = `hsl(${24 + rnd() * 3}, ${34 + rnd() * 4}%, ${35.5 + rnd() * 3.5}%)`;
       ctx.fillRect(x, r * rh, len, rh);
-      // grain
-      for (let k = 0; k < 7; k++) {
-        ctx.strokeStyle = `rgba(60,30,12,${0.06 + rnd() * 0.08})`;
-        ctx.lineWidth = 1 + rnd() * 1.5;
-        const y0 = r * rh + rnd() * rh;
+      // fine, faint grain along the board
+      for (let k = 0; k < 5; k++) {
+        ctx.strokeStyle = `rgba(70,38,18,${0.03 + rnd() * 0.04})`;
+        ctx.lineWidth = 0.8 + rnd();
+        const y0 = r * rh + 4 + rnd() * (rh - 8);
         ctx.beginPath();
         ctx.moveTo(x, y0);
-        for (let px = x; px < x + len; px += 60) ctx.lineTo(px, y0 + Math.sin(px * 0.01 + k) * 3);
+        for (let px = x; px < x + len; px += 80) ctx.lineTo(px, y0 + Math.sin(px * 0.006 + k) * 1.5);
         ctx.stroke();
       }
-      ctx.fillStyle = 'rgba(40,20,8,0.55)';
-      ctx.fillRect(x, r * rh, 2, rh);
+      ctx.fillStyle = 'rgba(45,24,10,0.22)';
+      ctx.fillRect(x, r * rh, 1.5, rh);
       x += len;
     }
-    ctx.fillStyle = 'rgba(40,20,8,0.6)';
-    ctx.fillRect(0, r * rh, 1024, 2.5);
+    ctx.fillStyle = 'rgba(45,24,10,0.28)';
+    ctx.fillRect(0, r * rh, 1024, 1.5);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -141,6 +141,9 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
   // --- walls
   const spans = wallSpans(room);
   const wallGroups: THREE.Group[] = [];
+  /** Corner blocks past each wall's ends; only shown while the neighbouring wall is shown. */
+  const wallEnds: { a: THREE.Group; b: THREE.Group }[] = [];
+  const corniceGroups: THREE.Group[] = [];
   const curtainGroups: THREE.Group[] = [];
 
   spans.forEach((w, i) => {
@@ -272,12 +275,18 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
     openings.sort((p, q) => p.s0 - q.s0);
 
     // solid wall between openings
-    let s = -w.extA;
+    let s = 0;
     for (const o of openings) {
       if (o.s0 > s) along(s, o.s0, 0, H, 0, T, wallMat);
       s = o.s1;
     }
-    if (w.len + w.extB > s) along(s, w.len + w.extB, 0, H, 0, T, wallMat);
+    if (w.len > s) along(s, w.len, 0, H, 0, T, wallMat);
+    const endA = new THREE.Group();
+    const endB = new THREE.Group();
+    full.add(endA, endB);
+    if (w.extA > 0) along(-w.extA, 0, 0, H, 0, T, wallMat, true, endA);
+    if (w.extB > 0) along(w.len, w.len + w.extB, 0, H, 0, T, wallMat, true, endB);
+    wallEnds.push({ a: endA, b: endB });
 
     // skirting boards (Sockelleiste), interrupted by doors
     s = 0;
@@ -294,9 +303,12 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
 
     // stucco cornice (Stuckleiste) under the ceiling
     // tops kept just below the wall top to avoid coplanar faces
-    along(0, w.len, H - 16, H - 0.4, -3, 0, trimMat, false);
-    along(0, w.len, H - 10, H - 0.8, -6.5, 0, trimMat, false);
-    along(0, w.len, H - 5, H - 1.2, -10, 0, trimMat, false);
+    const cornice = new THREE.Group();
+    full.add(cornice);
+    corniceGroups.push(cornice);
+    along(0, w.len, H - 16, H - 0.4, -3, 0, trimMat, false, cornice);
+    along(0, w.len, H - 10, H - 0.8, -6.5, 0, trimMat, false, cornice);
+    along(0, w.len, H - 5, H - 1.2, -10, 0, trimMat, false, cornice);
   });
 
   // --- door leaves: Altbau panel doors (Kassettentür)
@@ -393,10 +405,14 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
   const ELEVATION = Math.atan2(1.15, Math.SQRT2);
   let mode: Mode = 'orbit';
   let azimuth = 45;
+  const ZOOM_MIN = 1;
+  const ZOOM_MAX = 3;
+  let zoom = 1;
   try {
     const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}');
     if (['orbit', 'top', 'eye'].includes(saved.mode)) mode = saved.mode;
     if (Number.isFinite(saved.azimuth)) azimuth = saved.azimuth;
+    if (Number.isFinite(saved.zoom)) zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, saved.zoom));
   } catch {
     /* ignore */
   }
@@ -431,8 +447,28 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
     ticks.append(t);
   }
   sliderWrap.append(ticks);
-  const divider = document.createElement('span');
-  divider.className = 'divider';
+  const divider = () => {
+    const d = document.createElement('span');
+    d.className = 'divider';
+    return d;
+  };
+  // zoom: narrows the lens towards the middle of the picture, in every camera mode
+  const zoomWrap = document.createElement('label');
+  zoomWrap.className = 'orbit zoom active';
+  zoomWrap.dataset.tip = 'Zoom (auch mit dem Mausrad)';
+  zoomWrap.append(icon(ZoomIn, 20));
+  const zoomSlider = document.createElement('input');
+  zoomSlider.type = 'range';
+  zoomSlider.min = String(ZOOM_MIN * 100);
+  zoomSlider.max = String(ZOOM_MAX * 100);
+  zoomSlider.step = '1';
+  zoomSlider.setAttribute('aria-label', 'Zoom');
+  zoomWrap.append(zoomSlider);
+  zoomSlider.addEventListener('input', () => setZoom(Number(zoomSlider.value) / 100));
+  function setZoom(z: number) {
+    zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
+    applyView();
+  }
   const fixedBtn = (m: Mode, label: string, node: IconNode) => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -444,7 +480,7 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
     btn.addEventListener('click', () => setMode(m));
     return btn;
   };
-  viewBar.append(sliderWrap, divider, fixedBtn('top', 'Von oben', ViewTop), fixedBtn('eye', 'Augenhöhe Tür', ViewEye));
+  viewBar.append(sliderWrap, divider(), zoomWrap, divider(), fixedBtn('top', 'Von oben', ViewTop), fixedBtn('eye', 'Augenhöhe Tür', ViewEye));
 
   slider.addEventListener('input', () => {
     let a = Number(slider.value);
@@ -491,20 +527,28 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
       camera.position.copy(target).addScaledVector(dir, dist);
       camera.lookAt(target);
     }
+    camera.zoom = zoom;
     camera.updateProjectionMatrix();
     // hide walls standing between camera and room (incl. their skirting, windows and curtains)
-    spans.forEach((sp, i) => {
-      const side = (camera.position.x - sp.a.x) * sp.n.x + (camera.position.z - sp.a.y) * sp.n.y;
-      wallGroups[i].visible = mode === 'top' || side <= 1;
+    const N = spans.length;
+    const facing = spans.map((sp) => mode === 'top' || (camera.position.x - sp.a.x) * sp.n.x + (camera.position.z - sp.a.y) * sp.n.y <= 1);
+    // a short wall piece (the 14 cm step) would stand alone when a neighbour is hidden
+    const shown = facing.map((v, i) => v && (spans[i].len >= 30 || (facing[(i + N - 1) % N] && facing[(i + 1) % N])));
+    spans.forEach((_, i) => {
+      wallGroups[i].visible = shown[i];
+      wallEnds[i].a.visible = shown[(i + N - 1) % N];
+      wallEnds[i].b.visible = shown[(i + 1) % N];
     });
     // UI state
     slider.value = String(Math.round(azimuth));
     slider.style.setProperty('--pct', `${(azimuth / 360) * 100}%`);
+    zoomSlider.value = String(Math.round(zoom * 100));
+    zoomSlider.style.setProperty('--pct', `${((zoom - ZOOM_MIN) / (ZOOM_MAX - ZOOM_MIN)) * 100}%`);
     sliderWrap.classList.toggle('active', mode === 'orbit');
     viewBar.querySelectorAll<HTMLElement>('[data-mode]').forEach((btn) => btn.classList.toggle('active', btn.dataset.mode === mode));
     const label = document.getElementById('view-name');
     if (label) label.textContent = viewName();
-    localStorage.setItem(VIEW_KEY, JSON.stringify({ mode, azimuth }));
+    localStorage.setItem(VIEW_KEY, JSON.stringify({ mode, azimuth, zoom }));
     render();
   }
 
@@ -531,6 +575,14 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
     down = null;
   };
   canvas.addEventListener('pointercancel', endDrag);
+  canvas.addEventListener(
+    'wheel',
+    (e) => {
+      e.preventDefault();
+      setZoom(zoom * Math.exp(-e.deltaY * 0.0015));
+    },
+    { passive: false },
+  );
   canvas.addEventListener('pointerup', (e) => {
     const wasDrag = down?.dragging;
     endDrag();
@@ -562,6 +614,7 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
       g.rotation.y = (-p.rot * Math.PI) / 2;
     }
     curtainGroups.forEach((g) => (g.visible = store.settings.showCurtains));
+    corniceGroups.forEach((g) => (g.visible = store.settings.showCornice));
     doorLeaves.forEach((g) => (g.visible = store.settings.showDoor));
     const sel = store.selected ? store.get(store.selected) : null;
     if (sel && !sel.hidden) {

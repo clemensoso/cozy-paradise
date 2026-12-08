@@ -340,6 +340,7 @@ pages.get('anzeige')!.append(
     toggleCard('showDimensions', 'Abstände zu den Wänden', 'Zeigt die freien Maße um das ausgewählte Möbel'),
     toggleCard('showCurtains', 'Vorhänge', 'Vorhänge an den Fenstern ein- oder ausblenden'),
     toggleCard('showDoor', 'Tür', 'Türblatt und Schwenkbogen ein- oder ausblenden'),
+    toggleCard('showCornice', 'Stuck', 'Stuckleisten unter der Decke in 3D'),
   ),
   h(
     'div',

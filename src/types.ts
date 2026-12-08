@@ -146,6 +146,7 @@ export interface Settings {
   showDimensions: boolean;
   showCurtains: boolean;
   showDoor: boolean;
+  showCornice: boolean;
 }
 
 export interface Rect {
