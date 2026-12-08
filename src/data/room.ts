@@ -1,7 +1,7 @@
-import type { RoomDef } from '../types';
+import type { CurtainDef, RoomDef } from '../types';
 
 /*
- * Floor plan (all values in cm, inner wall surfaces).
+ * Floor plan (all values in cm, inner wall surfaces). Altbau.
  *
  *        568
  *   +-------------------+
@@ -17,10 +17,20 @@ import type { RoomDef } from '../types';
  * Left wall (top to bottom): 56 | window 115 | 64 | window 115 | 70  = 420
  * Door: 90 cm wide, 10 cm from the right corner, hinge on the right, opens inward.
  */
+
+const curtain: CurtainDef = {
+  panelWidth: 34,
+  overlap: 4,
+  rodHeight: 305,
+  offset: 7,
+  color: '#f2ede4',
+};
+
 export const room: RoomDef = {
   name: 'Zimmer',
-  height: 250, // estimated, not measured yet
-  wallThickness: 15,
+  height: 350,
+  // edges: top, step (vertical), step (horizontal), right, bottom, left (exterior wall with windows)
+  wallThickness: [15, 15, 15, 15, 15, 45],
   outline: [
     { x: 0, y: 0 },
     { x: 568, y: 0 },
@@ -30,9 +40,9 @@ export const room: RoomDef = {
     { x: 0, y: 420 },
   ],
   windows: [
-    // sill / height are estimates until measured
-    { id: 'fenster-1', from: { x: 0, y: 56 }, to: { x: 0, y: 171 }, sill: 90, height: 130 },
-    { id: 'fenster-2', from: { x: 0, y: 235 }, to: { x: 0, y: 350 }, sill: 90, height: 130 },
+    // sill, height, niche depth and arch rise are estimates until measured
+    { id: 'fenster-1', from: { x: 0, y: 56 }, to: { x: 0, y: 171 }, sill: 85, height: 180, nicheDepth: 30, archRise: 18, curtain },
+    { id: 'fenster-2', from: { x: 0, y: 235 }, to: { x: 0, y: 350 }, sill: 85, height: 180, nicheDepth: 30, archRise: 18, curtain },
   ],
   doors: [
     {
@@ -41,7 +51,7 @@ export const room: RoomDef = {
       to: { x: 572, y: 420 },
       hinge: 'to',
       opensInward: true,
-      height: 201,
+      height: 215,
     },
   ],
   fixtures: [

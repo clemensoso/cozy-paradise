@@ -1,9 +1,10 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { room } from './data/room';
-import { doorSwing, findEdge, footprintSize, isConvexCorner, outwardNormal, polygonBounds, polygonEdges } from './geometry';
+import { doorSwing, findEdge, footprintSize, polygonBounds, wallParam, wallSpans } from './geometry';
+import type { WallSpan } from './geometry';
 import { buildModel, mat } from './models';
 import { catalog, Store } from './state';
-import type { Point } from './types';
 
 // Plan (x, y) maps to world (x, z). y is up. Units: cm.
 
@@ -18,34 +19,39 @@ interface CameraView {
   fov?: number;
 }
 
-interface WallGroup {
-  full: THREE.Group;
-  cut: THREE.Group;
-  a: Point;
-  n: Point;
-}
-
+/** Old wooden floorboards (Dielen): long planks with grain. */
 function plankTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = c.height = 512;
+  c.width = c.height = 1024;
   const ctx = c.getContext('2d')!;
-  const rows = 10;
-  const rh = 512 / rows;
-  let seed = 7;
+  const rows = 11; // ~18 cm boards on a 200 cm tile
+  const rh = 1024 / rows;
+  let seed = 11;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (let r = 0; r < rows; r++) {
-    let x = -rnd() * 300;
-    while (x < 512) {
-      const len = 220 + rnd() * 200;
-      const l = 76 + rnd() * 8;
-      ctx.fillStyle = `hsl(32, 38%, ${l}%)`;
+    let x = -rnd() * 900;
+    while (x < 1024) {
+      const len = 700 + rnd() * 900;
+      const hue = 22 + rnd() * 8;
+      const light = 33 + rnd() * 9;
+      ctx.fillStyle = `hsl(${hue}, ${34 + rnd() * 8}%, ${light}%)`;
       ctx.fillRect(x, r * rh, len, rh);
-      ctx.fillStyle = 'rgba(90,60,30,0.25)';
-      ctx.fillRect(x, r * rh, 1.5, rh);
+      // grain
+      for (let k = 0; k < 7; k++) {
+        ctx.strokeStyle = `rgba(60,30,12,${0.06 + rnd() * 0.08})`;
+        ctx.lineWidth = 1 + rnd() * 1.5;
+        const y0 = r * rh + rnd() * rh;
+        ctx.beginPath();
+        ctx.moveTo(x, y0);
+        for (let px = x; px < x + len; px += 60) ctx.lineTo(px, y0 + Math.sin(px * 0.01 + k) * 3);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(40,20,8,0.55)';
+      ctx.fillRect(x, r * rh, 2, rh);
       x += len;
     }
-    ctx.fillStyle = 'rgba(90,60,30,0.3)';
-    ctx.fillRect(0, r * rh, 512, 1.5);
+    ctx.fillStyle = 'rgba(40,20,8,0.6)';
+    ctx.fillRect(0, r * rh, 1024, 2.5);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -54,177 +60,305 @@ function plankTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Matrix that maps wall-local coordinates (x = along wall, y = up, z = into the room) to world. Right-handed, so no mirrored faces. */
+function wallBasis(w: WallSpan): THREE.Matrix4 {
+  const m = new THREE.Matrix4().makeBasis(
+    new THREE.Vector3(w.u.x, 0, w.u.y),
+    new THREE.Vector3(0, 1, 0),
+    new THREE.Vector3(-w.n.x, 0, -w.n.y),
+  );
+  m.setPosition(w.a.x, 0, w.a.y);
+  return m;
+}
+
+/** Pleated curtain panel in local coordinates: x = width, y = up from 0, z = folds. */
+function curtainGeometry(width: number, height: number): THREE.BufferGeometry {
+  const segs = Math.max(4, Math.round(width / 3));
+  const g = new THREE.PlaneGeometry(width, height, segs, 1);
+  const pos = g.attributes.position;
+  const folds = Math.max(2, Math.round(width / 9));
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    pos.setZ(i, Math.sin(((x + width / 2) / width) * folds * Math.PI * 2) * 2.6);
+  }
+  g.translate(0, height / 2, 0);
+  g.computeVertexNormals();
+  return g;
+}
+
 export function createView3D(container: HTMLElement, viewBar: HTMLElement, store: Store) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 0.92;
   container.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#ece7df');
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.3;
 
   const b = polygonBounds(room.outline);
-  const t = room.wallThickness;
   const H = room.height;
+  const maxT = Math.max(...room.wallThickness);
   const center = new THREE.Vector3((b.minX + b.maxX) / 2, 0, (b.minY + b.maxY) / 2);
 
   // --- lights
-  scene.add(new THREE.HemisphereLight('#ffffff', '#b9a68f', 1.6));
-  const sun = new THREE.DirectionalLight('#fff4e2', 2.4);
-  sun.position.set(center.x - 650, 520, center.z + 160);
+  scene.add(new THREE.HemisphereLight('#fff8ee', '#9c8068', 0.75));
+  const sun = new THREE.DirectionalLight('#fff1dc', 2.6);
+  sun.position.set(center.x - 700, 560, center.z + 180);
   sun.target.position.copy(center);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const sc = sun.shadow.camera;
-  sc.left = sc.bottom = -520;
-  sc.right = sc.top = 520;
+  sc.left = sc.bottom = -600;
+  sc.right = sc.top = 600;
   sc.near = 10;
-  sc.far = 2200;
+  sc.far = 2400;
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.8;
   scene.add(sun, sun.target);
 
   // --- floor
   const shape = new THREE.Shape(room.outline.map((p) => new THREE.Vector2(p.x, -p.y)));
-  const floorGeo = new THREE.ShapeGeometry(shape);
   const tex = plankTexture();
   tex.repeat.set(1 / 200, 1 / 200);
-  const floor = new THREE.Mesh(floorGeo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.75 }));
+  const floor = new THREE.Mesh(new THREE.ShapeGeometry(shape), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.6 }));
   floor.rotation.x = -Math.PI / 2;
   floor.receiveShadow = true;
   scene.add(floor);
 
-  // ground plate outside so the room doesn't float
-  const plate = new THREE.Mesh(
-    new THREE.BoxGeometry(b.maxX - b.minX + 2 * t + 40, 4, b.maxY - b.minY + 2 * t + 40),
-    mat('#d9d2c7', 1),
-  );
+  const plate = new THREE.Mesh(new THREE.BoxGeometry(b.maxX - b.minX + 2 * maxT + 40, 4, b.maxY - b.minY + 2 * maxT + 40), mat('#d9d2c7', 1));
   plate.position.set(center.x, -2.05, center.z);
   plate.receiveShadow = true;
   scene.add(plate);
 
-  // --- walls
-  const wallMat = mat('#f3efe8', 0.95);
-  const cutMat = mat('#6f6760', 0.9);
-  const frameMat = mat('#fafafa', 0.5);
-  const glassMat = new THREE.MeshStandardMaterial({ color: '#a9cbe6', transparent: true, opacity: 0.28, roughness: 0.05 });
-  const edges = polygonEdges(room.outline);
-  const walls: WallGroup[] = [];
+  // --- materials
+  const wallMat = mat('#e6ddcf', 0.95);
+  const archMat = new THREE.MeshStandardMaterial({ color: '#e6ddcf', roughness: 0.95, side: THREE.DoubleSide });
+  const trimMat = mat('#f8f7f3', 0.55);
+  const frameMat = mat('#fbfaf7', 0.45);
+  const sillMat = mat('#e9e4da', 0.35);
+  const glassMat = new THREE.MeshStandardMaterial({ color: '#bcd6ea', transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0.1 });
+  const curtainMat = new THREE.MeshStandardMaterial({ color: room.windows[0]?.curtain?.color ?? '#f2ede4', roughness: 1, side: THREE.DoubleSide, transparent: true, opacity: 0.93 });
+  const rodMat = new THREE.MeshStandardMaterial({ color: '#2b2a28', roughness: 0.35, metalness: 0.8 });
 
-  edges.forEach(([A, B], i) => {
-    const len = Math.hypot(B.x - A.x, B.y - A.y);
-    const u = { x: (B.x - A.x) / len, y: (B.y - A.y) / len };
-    const n = outwardNormal(A, B);
-    const extA = isConvexCorner(room.outline, i) ? t : 0;
-    const extB = isConvexCorner(room.outline, (i + 1) % edges.length) ? t : 0;
+  // --- walls
+  const spans = wallSpans(room);
+  const wallGroups: THREE.Group[] = [];
+  const curtainGroups: THREE.Group[] = [];
+
+  spans.forEach((w, i) => {
+    const T = w.thickness;
     const full = new THREE.Group();
-    const cut = new THREE.Group();
-    scene.add(full, cut);
-    walls.push({ full, cut, a: A, n });
+    scene.add(full);
+    wallGroups.push(full);
+    const basis = wallBasis(w);
 
     /** Box along the wall: s = position along the edge, off = distance outward from the inner surface. */
-    const along = (g: THREE.Group, s0: number, s1: number, y0: number, y1: number, off0: number, off1: number, m: THREE.Material, shadow = true) => {
-      const len2 = s1 - s0;
-      const th = off1 - off0;
-      const sm = (s0 + s1) / 2;
-      const om = (off0 + off1) / 2;
-      const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(Math.abs(u.x) * len2 + Math.abs(n.x) * th, y1 - y0, Math.abs(u.y) * len2 + Math.abs(n.y) * th),
-        m,
-      );
-      mesh.position.set(A.x + u.x * sm + n.x * om, (y0 + y1) / 2, A.y + u.y * sm + n.y * om);
+    const along = (s0: number, s1: number, y0: number, y1: number, off0: number, off1: number, m: THREE.Material, shadow = true, g: THREE.Object3D = full) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(s1 - s0, y1 - y0, off1 - off0), m);
+      mesh.position.set((s0 + s1) / 2, (y0 + y1) / 2, -(off0 + off1) / 2);
+      mesh.applyMatrix4(basis);
       mesh.castShadow = shadow;
       mesh.receiveShadow = true;
       g.add(mesh);
       return mesh;
     };
-    const proj = (p: Point) => (p.x - A.x) * u.x + (p.y - A.y) * u.y;
 
-    type Opening = { s0: number; s1: number; bottom: number; top: number; door: boolean };
+    type Opening = { s0: number; s1: number; door: boolean };
     const openings: Opening[] = [];
-    for (const w of room.windows) {
-      if (findEdge(room.outline, w.from, w.to) !== i) continue;
-      const [s0, s1] = [proj(w.from), proj(w.to)].sort((p, q) => p - q);
-      openings.push({ s0, s1, bottom: w.sill, top: w.sill + w.height, door: false });
-      // frame, mullion, glass, sill board
-      const fw = 5;
-      const top = w.sill + w.height;
-      along(full, s0, s0 + fw, w.sill, top, t * 0.25, t * 0.75, frameMat);
-      along(full, s1 - fw, s1, w.sill, top, t * 0.25, t * 0.75, frameMat);
-      along(full, s0, s1, top - fw, top, t * 0.25, t * 0.75, frameMat);
-      along(full, s0, s1, w.sill, w.sill + fw, t * 0.25, t * 0.75, frameMat);
-      along(full, (s0 + s1) / 2 - 3, (s0 + s1) / 2 + 3, w.sill, top, t * 0.3, t * 0.7, frameMat);
-      along(full, s0 + fw, s1 - fw, w.sill + fw, top - fw, t * 0.48, t * 0.52, glassMat, false);
-      along(full, s0 - 6, s1 + 6, w.sill - 3, w.sill, -16, t * 0.5, mat('#ffffff', 0.4));
+
+    for (const win of room.windows) {
+      if (findEdge(room.outline, win.from, win.to) !== i) continue;
+      const [s0, s1] = [wallParam(w, win.from), wallParam(w, win.to)].sort((p, q) => p - q);
+      openings.push({ s0, s1, door: false });
+      const top = win.sill + win.height;
+      const D = Math.min(win.nicheDepth, T - 6);
+
+      // wall below the sill, full thickness
+      along(s0, s1, 0, win.sill, 0, T, wallMat);
+      // niche: segmental arch, from the inner surface to the window plane
+      const c = (s1 - s0) / 2;
+      const rise = Math.max(1, win.archRise);
+      const R = (c * c + rise * rise) / (2 * rise);
+      const cy = top + rise - R;
+      const mid = (s0 + s1) / 2;
+      const th1 = Math.atan2(top - cy, c);
+      const archShape = new THREE.Shape();
+      archShape.moveTo(s0, H);
+      archShape.lineTo(s1, H);
+      archShape.lineTo(s1, top);
+      const steps = 18;
+      for (let k = 1; k < steps; k++) {
+        const th = th1 + ((Math.PI - 2 * th1) * k) / steps;
+        archShape.lineTo(mid + R * Math.cos(th), cy + R * Math.sin(th));
+      }
+      archShape.lineTo(s0, top);
+      archShape.closePath();
+      const archGeo = new THREE.ExtrudeGeometry(archShape, { depth: D, bevelEnabled: false, curveSegments: 1 });
+      archGeo.translate(0, 0, -D);
+      const arch = new THREE.Mesh(archGeo, archMat);
+      arch.applyMatrix4(basis);
+      arch.castShadow = arch.receiveShadow = true;
+      full.add(arch);
+      // wall behind the niche, above the window
+      along(s0, s1, top, H, D, T, wallMat);
+
+      // window: white wooden frame with mullion and transom (Oberlicht)
+      const f0 = D;
+      const f1 = D + 7;
+      const fw = 6;
+      const transom = top - 48;
+      along(s0, s0 + fw, win.sill, top, f0, f1, frameMat);
+      along(s1 - fw, s1, win.sill, top, f0, f1, frameMat);
+      along(s0, s1, top - fw, top, f0, f1, frameMat);
+      along(s0, s1, win.sill, win.sill + fw + 2, f0 - 1, f1, frameMat);
+      along(mid - 3.5, mid + 3.5, win.sill, transom, f0 - 0.5, f1, frameMat);
+      along(s0, s1, transom - 3.5, transom + 3.5, f0 - 0.5, f1, frameMat);
+      for (const [g0, g1] of [
+        [s0 + fw, mid - 3.5],
+        [mid + 3.5, s1 - fw],
+      ])
+        along(g0 + 4, g1 - 4, transom + 3.5, top - fw, f0 + 2.5, f0 + 3, frameMat); // sash edges
+      along(s0 + fw, s1 - fw, win.sill + fw, top - fw, f0 + 3.3, f0 + 3.8, glassMat, false);
+      // stone sill inside the niche, flush with the wall
+      along(s0 - 1, s1 + 1, win.sill - 4, win.sill, -1.5, D, sillMat);
+
+      // curtains (open, beside the niche)
+      const cur = win.curtain;
+      if (cur) {
+        const cg = new THREE.Group();
+        full.add(cg);
+        curtainGroups.push(cg);
+        const panelH = cur.rodHeight - 6;
+        const panels: [number, number][] = [
+          [s0 - cur.panelWidth + cur.overlap, s0 + cur.overlap],
+          [s1 - cur.overlap, s1 - cur.overlap + cur.panelWidth],
+        ];
+        for (const [p0, p1] of panels) {
+          const m = new THREE.Mesh(curtainGeometry(p1 - p0, panelH), curtainMat);
+          m.position.set((p0 + p1) / 2, 1.5, cur.offset);
+          m.applyMatrix4(basis);
+          m.castShadow = true;
+          m.receiveShadow = true;
+          cg.add(m);
+        }
+        const r0 = s0 - cur.panelWidth - 6;
+        const r1 = s1 + cur.panelWidth + 6;
+        const rod = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, r1 - r0, 10), rodMat);
+        rod.rotation.z = Math.PI / 2;
+        rod.position.set((r0 + r1) / 2, cur.rodHeight, cur.offset);
+        rod.applyMatrix4(basis);
+        cg.add(rod);
+        for (const s of [r0, r1]) {
+          const knob = new THREE.Mesh(new THREE.SphereGeometry(2.6, 10, 8), rodMat);
+          knob.position.set(s, cur.rodHeight, cur.offset);
+          knob.applyMatrix4(basis);
+          cg.add(knob);
+          along(s + (s === r0 ? 4 : -6), s + (s === r0 ? 6 : -4), cur.rodHeight - 2, cur.rodHeight + 2, -cur.offset, 0, rodMat, false, cg);
+        }
+      }
     }
+
     for (const d of room.doors) {
       if (findEdge(room.outline, d.from, d.to) !== i) continue;
-      const [s0, s1] = [proj(d.from), proj(d.to)].sort((p, q) => p - q);
-      openings.push({ s0, s1, bottom: 0, top: d.height, door: true });
-      along(full, s0 - 6, s0, 0, d.height + 6, -1.5, t + 1.5, frameMat);
-      along(full, s1, s1 + 6, 0, d.height + 6, -1.5, t + 1.5, frameMat);
-      along(full, s0, s1, d.height, d.height + 6, -1.5, t + 1.5, frameMat);
+      const [s0, s1] = [wallParam(w, d.from), wallParam(w, d.to)].sort((p, q) => p - q);
+      openings.push({ s0, s1, door: true });
+      along(s0, s1, d.height, H, 0, T, wallMat);
+      // profiled casing (room side) + reveal
+      along(s0 - 12, s0, 0, d.height + 12, -2.2, 0, trimMat);
+      along(s1, s1 + 12, 0, d.height + 12, -2.2, 0, trimMat);
+      along(s0 - 15, s1 + 15, d.height + 12, d.height + 18, -3.2, 0, trimMat);
+      along(s0 - 2, s0, 0, d.height, 0, T, trimMat);
+      along(s1, s1 + 2, 0, d.height, 0, T, trimMat);
+      along(s0, s1, d.height, d.height + 2, 0, T, trimMat);
     }
     openings.sort((p, q) => p.s0 - q.s0);
 
-    // solid parts between openings + parts above/below each opening
-    let s = -extA;
+    // solid wall between openings
+    let s = -w.extA;
     for (const o of openings) {
-      if (o.s0 > s) along(full, s, o.s0, 0, H, 0, t, wallMat);
-      if (o.bottom > 0) along(full, o.s0, o.s1, 0, o.bottom, 0, t, wallMat);
-      if (o.top < H) along(full, o.s0, o.s1, o.top, H, 0, t, wallMat);
+      if (o.s0 > s) along(s, o.s0, 0, H, 0, T, wallMat);
       s = o.s1;
     }
-    if (len + extB > s) along(full, s, len + extB, 0, H, 0, t, wallMat);
+    if (w.len + w.extB > s) along(s, w.len + w.extB, 0, H, 0, T, wallMat);
 
-    // cut-away version (low stub), keeping the doorway open
-    s = -extA;
+    // skirting boards (Sockelleiste), interrupted by doors
+    s = 0;
+    const skirting = (a: number, z: number) => {
+      if (z - a < 1) return;
+      along(a, z, 0, 18, -1.8, 0, trimMat, false);
+      along(a, z, 15, 18, -2.6, 0, trimMat, false);
+    };
     for (const o of openings.filter((o) => o.door)) {
-      if (o.s0 > s) along(cut, s, o.s0, 0, 14, 0, t, cutMat);
-      s = o.s1;
+      skirting(s, o.s0 - 12);
+      s = o.s1 + 12;
     }
-    if (len + extB > s) along(cut, s, len + extB, 0, 14, 0, t, cutMat);
+    skirting(s, w.len);
+
+    // stucco cornice (Stuckleiste) under the ceiling
+    along(0, w.len, H - 16, H, -3, 0, trimMat, false);
+    along(0, w.len, H - 10, H, -6.5, 0, trimMat, false);
+    along(0, w.len, H - 5, H, -10, 0, trimMat, false);
   });
 
-  // --- door leaves
+  // --- door leaves: Altbau panel doors (Kassettentür)
   for (const d of room.doors) {
     const sw = doorSwing(d, room.outline);
     const dir = { x: (sw.openEnd.x - sw.hinge.x) / sw.radius, y: (sw.openEnd.y - sw.hinge.y) / sw.radius };
-    const along = { x: (sw.closedEnd.x - sw.hinge.x) / sw.radius, y: (sw.closedEnd.y - sw.hinge.y) / sw.radius };
+    const alongWall = { x: (sw.closedEnd.x - sw.hinge.x) / sw.radius, y: (sw.closedEnd.y - sw.hinge.y) / sw.radius };
     const th = 4;
+    const L = sw.radius - 3;
     const leaf = new THREE.Group();
-    const L = sw.radius - 2;
-    const slab = new THREE.Mesh(
-      new THREE.BoxGeometry(Math.abs(dir.x) * L + Math.abs(dir.y) * th, d.height - 2, Math.abs(dir.y) * L + Math.abs(dir.x) * th),
-      mat('#fbfbfb', 0.5),
-    );
-    const cx = sw.hinge.x + dir.x * (L / 2 + 1) + along.x * (th / 2 + 1);
-    const cz = sw.hinge.y + dir.y * (L / 2 + 1) + along.y * (th / 2 + 1);
-    slab.position.set(cx, d.height / 2, cz);
-    slab.castShadow = slab.receiveShadow = true;
+    const white = mat('#fbfaf6', 0.5);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(L, d.height - 1, th), white);
+    slab.position.set(L / 2, d.height / 2, 0);
     leaf.add(slab);
-    const knob = new THREE.Mesh(new THREE.BoxGeometry(3, 3, 3), mat('#9a9a9a', 0.3));
-    knob.position.set(cx + dir.x * (L / 2 - 8) + along.x * 4, 105, cz + dir.y * (L / 2 - 8) + along.y * 4);
-    leaf.add(knob);
+    const panel = (y0: number, y1: number) => {
+      const p = new THREE.Mesh(new THREE.BoxGeometry(L - 26, y1 - y0, th + 2), white);
+      p.position.set(L / 2, (y0 + y1) / 2, 0);
+      leaf.add(p);
+      const inner = new THREE.Mesh(new THREE.BoxGeometry(L - 40, y1 - y0 - 14, th + 3), white);
+      inner.position.copy(p.position);
+      leaf.add(inner);
+    };
+    panel(16, 88);
+    panel(108, d.height - 16);
+    for (const z of [-1, 1]) {
+      const knob = new THREE.Mesh(new THREE.BoxGeometry(12, 2, 2.5), mat('#b8a07a', 0.3));
+      knob.position.set(L - 9, 105, z * (th / 2 + 2.5));
+      leaf.add(knob);
+    }
+    leaf.traverse((o) => {
+      o.castShadow = o.receiveShadow = true;
+    });
+    leaf.rotation.y = Math.atan2(-dir.y, dir.x);
+    leaf.position.set(sw.hinge.x + alongWall.x * (th / 2 + 2), 0, sw.hinge.y + alongWall.y * (th / 2 + 2));
     scene.add(leaf);
   }
 
-  // --- radiators
+  // --- radiators: ribbed Altbau radiators
   for (const f of room.fixtures) {
     const g = new THREE.Group();
     const longX = f.sx >= f.sy;
     const length = longX ? f.sx : f.sy;
     const depth = longX ? f.sy : f.sx;
-    const ribMat = mat('#f7f7f7', 0.4);
-    for (let s = 2; s < length - 1; s += 5) {
-      const rib = new THREE.Mesh(new THREE.BoxGeometry(longX ? 3 : depth, f.height, longX ? depth : 3), ribMat);
+    const ribMat = mat('#f7f6f2', 0.4);
+    for (let s = 2.5; s < length - 1; s += 5) {
+      const rib = new THREE.Mesh(new THREE.BoxGeometry(longX ? 3.4 : depth, f.height, longX ? depth : 3.4), ribMat);
       rib.position.set(longX ? f.x + s : f.x + f.sx / 2, f.elevation + f.height / 2, longX ? f.y + f.sy / 2 : f.y + s);
-      rib.castShadow = rib.receiveShadow = true;
       g.add(rib);
     }
+    for (const y of [f.elevation + 4, f.elevation + f.height - 4]) {
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(longX ? length : depth * 0.6, 3, longX ? depth * 0.6 : length), ribMat);
+      bar.position.set(f.x + f.sx / 2, y, f.y + f.sy / 2);
+      g.add(bar);
+    }
+    g.traverse((o) => (o.castShadow = o.receiveShadow = true));
     scene.add(g);
   }
 
@@ -260,7 +394,7 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
     {
       name: 'Augenhöhe Tür',
       eye: new THREE.Vector3(527, 165, 385),
-      target: new THREE.Vector3(150, 95, 140),
+      target: new THREE.Vector3(150, 120, 140),
       fov: 66,
     },
   ];
@@ -277,30 +411,28 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
       camera.position.copy(v.eye);
       camera.lookAt(v.target);
     } else if (v.dir) {
-      const target = center.clone().setY(v.up ? 0 : 55);
+      const target = center.clone().setY(v.up ? 0 : 70);
       const vf = THREE.MathUtils.degToRad(camera.fov);
       const hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect);
       let dist: number;
       if (v.up) {
-        const hw = (b.maxX - b.minX) / 2 + t + 10;
-        const hd = (b.maxY - b.minY) / 2 + t + 10;
+        const hw = (b.maxX - b.minX) / 2 + maxT + 10;
+        const hd = (b.maxY - b.minY) / 2 + maxT + 10;
         // wall tops are closer to the camera than the floor
         dist = Math.max(hd / Math.tan(vf / 2), hw / Math.tan(hf / 2)) + H;
       } else {
-        const R = Math.hypot((b.maxX - b.minX) / 2 + t, (b.maxY - b.minY) / 2 + t, H / 2) * 0.98;
+        const R = Math.hypot((b.maxX - b.minX) / 2 + maxT * 0.5, (b.maxY - b.minY) / 2 + maxT * 0.5, H / 2) * 0.9;
         dist = R / Math.sin(Math.min(vf, hf) / 2);
       }
       camera.position.copy(target).addScaledVector(v.dir.clone().normalize(), dist);
       camera.lookAt(target);
     }
     camera.updateProjectionMatrix();
-    // hide walls standing between camera and room
-    for (const wg of walls) {
-      const side = (camera.position.x - wg.a.x) * wg.n.x + (camera.position.z - wg.a.y) * wg.n.y;
-      const cutAway = !v.up && side > 1;
-      wg.full.visible = !cutAway;
-      wg.cut.visible = cutAway;
-    }
+    // hide walls standing between camera and room (incl. their skirting, windows and curtains)
+    spans.forEach((sp, i) => {
+      const side = (camera.position.x - sp.a.x) * sp.n.x + (camera.position.z - sp.a.y) * sp.n.y;
+      wallGroups[i].visible = !!v.up || side <= 1;
+    });
     viewBar.querySelectorAll('button').forEach((btn, i) => btn.classList.toggle('active', i === viewIndex));
     render();
   }
@@ -347,6 +479,7 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
       g.position.set(p.x, 0, p.y);
       g.rotation.y = (-p.rot * Math.PI) / 2;
     }
+    curtainGroups.forEach((g) => (g.visible = store.settings.showCurtains));
     const sel = store.selected ? store.get(store.selected) : null;
     if (sel && !sel.hidden) {
       const [sx, sy] = footprintSize(catalog.get(sel.id)!, sel.rot);

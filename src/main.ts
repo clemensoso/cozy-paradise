@@ -20,6 +20,7 @@ const toggleDefs: { key: BoolKey; label: string; title: string }[] = [
   { key: 'collideFurniture', label: 'Möbel', title: 'Möbel können sich nicht überlappen' },
   { key: 'respectDoorSwing', label: 'Türbereich', title: 'Der Schwenkbereich der Tür bleibt frei' },
   { key: 'showDimensions', label: 'Abstände', title: 'Abstände des ausgewählten Möbels zu den Wänden anzeigen' },
+  { key: 'showCurtains', label: 'Vorhänge', title: 'Vorhänge ein- und ausblenden' },
 ];
 const toggles = $('#toggles');
 for (const t of toggleDefs) {

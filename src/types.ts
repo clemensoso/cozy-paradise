@@ -14,8 +14,26 @@ export interface WindowDef {
   to: Point;
   /** Height of the window sill above the floor. */
   sill: number;
-  /** Height of the opening. */
+  /** Height of the rectangular window. */
   height: number;
+  /** Depth of the niche from the inner wall surface to the window frame. */
+  nicheDepth: number;
+  /** How far the segmental arch of the niche rises above the window top. */
+  archRise: number;
+  curtain?: CurtainDef;
+}
+
+/** Two curtain panels hanging open on either side of a window. */
+export interface CurtainDef {
+  /** Width of each gathered panel. */
+  panelWidth: number;
+  /** How far a panel reaches over the window edge. */
+  overlap: number;
+  /** Height of the curtain rod. */
+  rodHeight: number;
+  /** Distance of the curtain from the wall. */
+  offset: number;
+  color: string;
 }
 
 export interface DoorDef {
@@ -48,7 +66,8 @@ export interface FixtureDef {
 export interface RoomDef {
   name: string;
   height: number;
-  wallThickness: number;
+  /** Thickness of each wall, in the order of the outline edges (edge i runs from outline[i] to outline[i+1]). */
+  wallThickness: number[];
   /** Inner outline of the room, listed clockwise (as seen in the plan). Axis-aligned walls only. */
   outline: Point[];
   windows: WindowDef[];
@@ -70,6 +89,11 @@ export type FurnitureKind =
   | 'rug'
   | 'plant'
   | 'lamp'
+  | 'trestle-table'
+  | 'shell-chair'
+  | 'open-wardrobe'
+  | 'glass-table'
+  | 'sideboard-shelf'
   | 'box';
 
 export interface FurnitureDef {
@@ -85,6 +109,8 @@ export interface FurnitureDef {
   color: string;
   /** Secondary colour (blanket, cushions, books ...). */
   accent?: string;
+  /** Style variation within a kind (e.g. 'teak' wardrobe, 'malm' bed, 'hanging' open wardrobe). */
+  variant?: string;
   /** Lies flat on the floor (rugs): ignored by furniture and door collisions. */
   floor?: boolean;
 }
@@ -112,6 +138,7 @@ export interface Settings {
   collideFurniture: boolean;
   respectDoorSwing: boolean;
   showDimensions: boolean;
+  showCurtains: boolean;
 }
 
 export interface Rect {

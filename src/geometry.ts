@@ -190,3 +190,47 @@ export function computeConflicts(
   }
   return out;
 }
+
+export interface WallSpan {
+  a: Point;
+  b: Point;
+  /** Unit vector along the wall (a -> b). */
+  u: Point;
+  /** Outward unit normal. */
+  n: Point;
+  len: number;
+  thickness: number;
+  /** How far the wall body extends past a and b to close convex corners. */
+  extA: number;
+  extB: number;
+}
+
+/** Geometry of every wall of the room, in outline order. */
+export function wallSpans(room: RoomDef): WallSpan[] {
+  const poly = room.outline;
+  const N = poly.length;
+  const th = (i: number) => room.wallThickness[(i + N) % N] ?? room.wallThickness[0];
+  return polygonEdges(poly).map(([a, b], i) => {
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    return {
+      a,
+      b,
+      u: { x: (b.x - a.x) / len, y: (b.y - a.y) / len },
+      n: outwardNormal(a, b),
+      len,
+      thickness: th(i),
+      extA: isConvexCorner(poly, i) ? th(i - 1) : 0,
+      extB: isConvexCorner(poly, (i + 1) % N) ? th(i + 1) : 0,
+    };
+  });
+}
+
+/** Point at distance s along a wall and `off` outward from its inner surface. */
+export function wallPoint(w: WallSpan, s: number, off: number): Point {
+  return { x: w.a.x + w.u.x * s + w.n.x * off, y: w.a.y + w.u.y * s + w.n.y * off };
+}
+
+/** Position of a point projected onto a wall's axis. */
+export function wallParam(w: WallSpan, p: Point): number {
+  return (p.x - w.a.x) * w.u.x + (p.y - w.a.y) * w.u.y;
+}

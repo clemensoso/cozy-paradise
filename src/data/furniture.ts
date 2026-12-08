@@ -3,33 +3,42 @@ import type { FurnitureDef, Placement } from '../types';
 /*
  * Furniture catalogue.
  *   w = width along the front, d = depth (front to back), h = height, all in cm.
- *   The "front" is the side you use (sofa seat, wardrobe doors, foot end of the bed).
+ *   The "front" is the side you use (sofa seat, wardrobe front, foot end of the bed).
  *   At rot = 0 the front points down in the plan.
  *
- * Kinds: bed, sofa, armchair, table, desk, chair, wardrobe, shelf, sideboard,
- *        nightstand, rug, plant, lamp, box
- *
- * PLACEHOLDERS: replace with the real pieces.
+ * Kinds: bed, sofa, armchair, table, desk, chair, wardrobe, open-wardrobe, shelf,
+ *        sideboard, sideboard-shelf, nightstand, trestle-table, shell-chair,
+ *        glass-table, rug, plant, lamp, box
  */
 export const furniture: FurnitureDef[] = [
-  { id: 'bett', name: 'Bett', kind: 'bed', w: 140, d: 200, h: 90, color: '#9a7b5b', accent: '#9fb4c7' },
-  { id: 'schrank', name: 'Kleiderschrank', kind: 'wardrobe', w: 150, d: 60, h: 210, color: '#e9e4dc' },
-  { id: 'schreibtisch', name: 'Schreibtisch', kind: 'desk', w: 140, d: 70, h: 75, color: '#c9a47a' },
-  { id: 'stuhl', name: 'Stuhl', kind: 'chair', w: 45, d: 50, h: 90, color: '#3d3d3d' },
-  { id: 'sofa', name: 'Sofa', kind: 'sofa', w: 200, d: 90, h: 85, color: '#7d8b7a', accent: '#93a18f' },
-  { id: 'couchtisch', name: 'Couchtisch', kind: 'table', w: 100, d: 60, h: 40, color: '#b08a63' },
-  { id: 'teppich', name: 'Teppich', kind: 'rug', w: 200, d: 140, h: 1, color: '#d9c7ae', floor: true },
-  { id: 'regal', name: 'Regal', kind: 'shelf', w: 80, d: 35, h: 180, color: '#e2d6c4' },
+  // Eiermann trestle frame, black; white top 180 x 90
+  { id: 'tisch', name: 'Tisch (Eiermann)', kind: 'trestle-table', w: 180, d: 90, h: 74, color: '#f4f3ef', accent: '#1d1d1d' },
+  // Chrome frame, black wooden shells
+  { id: 'stuhl', name: 'Stuhl', kind: 'shell-chair', w: 46, d: 50, h: 78, color: '#151515' },
+  // IKEA PAX, open without doors
+  { id: 'pax-1', name: 'PAX 1 (offen)', kind: 'open-wardrobe', w: 100, d: 50, h: 230, color: '#f5f4f0', variant: 'hanging' },
+  { id: 'pax-2', name: 'PAX 2 (offen)', kind: 'open-wardrobe', w: 100, d: 50, h: 230, color: '#f5f4f0', variant: 'shelves' },
+  // Bruner teak wardrobe; height estimated
+  { id: 'teak-schrank', name: 'Teak-Schrank (Bruner)', kind: 'wardrobe', w: 100, d: 50, h: 180, color: '#93593a', variant: 'teak' },
+  // IKEA KIVIK 3-seater, white (228 x 95 x 83)
+  { id: 'sofa', name: 'Sofa (Kivik 3er)', kind: 'sofa', w: 228, d: 95, h: 83, color: '#ecebe6', variant: 'kivik' },
+  // IKEA BESTÅ 180 wide, wall-mounted, with 4 white shelves on wall rails (160 wide) above; moves as one piece
+  { id: 'besta', name: 'Bestå + Wandregal', kind: 'sideboard-shelf', w: 180, d: 42, h: 260, color: '#f6f5f2' },
+  // IKEA MALM 140 x 200 (outer size 156 x 209), oak veneer
+  { id: 'bett', name: 'Bett (Malm 140×200)', kind: 'bed', w: 156, d: 209, h: 100, color: '#c9a47b', accent: '#f3f1ec', variant: 'malm' },
+  // Bent glass coffee table with a second level; size estimated
+  { id: 'couchtisch', name: 'Glas-Couchtisch', kind: 'glass-table', w: 110, d: 60, h: 40, color: '#d6ece5' },
 ];
 
 /** Starting layout. x/y = centre of the footprint, rot = quarter turns clockwise. */
 export const defaultLayout: Placement[] = [
-  { id: 'bett', x: 300, y: 100, rot: 0 },
-  { id: 'schrank', x: 480, y: 30, rot: 0 },
-  { id: 'schreibtisch', x: 55, y: 203, rot: 3 },
-  { id: 'stuhl', x: 117, y: 203, rot: 1 },
-  { id: 'sofa', x: 537, y: 215, rot: 1 },
-  { id: 'couchtisch', x: 425, y: 215, rot: 1 },
-  { id: 'teppich', x: 425, y: 215, rot: 1 },
-  { id: 'regal', x: 300, y: 402.5, rot: 2 },
+  { id: 'bett', x: 278, y: 104.5, rot: 0 },
+  { id: 'pax-1', x: 418, y: 25, rot: 0 },
+  { id: 'pax-2', x: 518, y: 25, rot: 0 },
+  { id: 'teak-schrank', x: 557, y: 120, rot: 1 },
+  { id: 'tisch', x: 65, y: 203, rot: 3 },
+  { id: 'stuhl', x: 135, y: 203, rot: 1 },
+  { id: 'besta', x: 105, y: 399, rot: 2 },
+  { id: 'sofa', x: 344, y: 372.5, rot: 2 },
+  { id: 'couchtisch', x: 344, y: 280, rot: 2 },
 ];

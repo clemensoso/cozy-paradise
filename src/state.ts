@@ -11,7 +11,7 @@ import {
 } from './geometry';
 import type { FurnitureDef, LayoutFile, Placement, Settings } from './types';
 
-const STORAGE_KEY = 'cozy-paradise:v1';
+const STORAGE_KEY = 'cozy-paradise:v2';
 
 export const catalog = new Map<string, FurnitureDef>(furniture.map((f) => [f.id, f]));
 
@@ -22,6 +22,7 @@ const defaultSettings: Settings = {
   collideFurniture: true,
   respectDoorSwing: true,
   showDimensions: true,
+  showCurtains: true,
 };
 
 type Listener = () => void;

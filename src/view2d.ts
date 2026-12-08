@@ -5,11 +5,13 @@ import {
   findEdge,
   footprint,
   footprintSize,
-  outwardNormal,
   polygonBounds,
-  polygonEdges,
   wallDistances,
+  wallParam,
+  wallPoint,
+  wallSpans,
 } from './geometry';
+import type { WallSpan } from './geometry';
 import { catalog, Store } from './state';
 import type { FurnitureDef, Point } from './types';
 
@@ -32,6 +34,12 @@ function tint(hex: string, amount: number): string {
   return `rgb(${r},${g},${b})`;
 }
 
+function darken(hex: string, amount: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const f = (c: number) => Math.round(c * (1 - amount));
+  return `rgb(${f((n >> 16) & 255)},${f((n >> 8) & 255)},${f(n & 255)})`;
+}
+
 /** Simple plan symbols drawn in local coordinates (front = +y). */
 function drawSymbol(g: SVGGElement, def: FurnitureDef) {
   const { w, d } = def;
@@ -48,12 +56,28 @@ function drawSymbol(g: SVGGElement, def: FurnitureDef) {
     }
     case 'sofa':
     case 'armchair': {
-      const arm = Math.min(16, w * 0.15);
-      el('rect', { x: -w / 2, y: -d / 2, width: w, height: 20, ...fillLine }, g);
+      const arm = def.variant === 'kivik' ? 26 : Math.min(16, w * 0.15);
+      el('rect', { x: -w / 2, y: -d / 2, width: w, height: def.variant === 'kivik' ? 34 : 20, ...fillLine }, g);
       el('rect', { x: -w / 2, y: -d / 2, width: arm, height: d, ...fillLine }, g);
       el('rect', { x: w / 2 - arm, y: -d / 2, width: arm, height: d, ...fillLine }, g);
       break;
     }
+    case 'trestle-table':
+      for (const sx of [-1, 1]) el('line', { x1: sx * (w / 2 - 30), x2: sx * (w / 2 - 30), y1: -d / 2 + 8, y2: d / 2 - 8, 'stroke-dasharray': '3 3', ...line }, g);
+      break;
+    case 'glass-table':
+      el('rect', { x: -w / 2 + 1.5, y: -d / 2 + 1.5, width: w - 3, height: d - 3, 'stroke-dasharray': '2 2', ...line }, g);
+      break;
+    case 'shell-chair':
+      el('path', { d: `M ${-w / 2} ${-d / 2 + 6} Q 0 ${-d / 2} ${w / 2} ${-d / 2 + 6}`, ...line, 'stroke-width': 2.5 }, g);
+      break;
+    case 'open-wardrobe':
+      if (def.variant === 'hanging') el('line', { x1: -w / 2 + 3, x2: w / 2 - 3, y1: 0, y2: 0, 'stroke-dasharray': '5 3', ...line }, g);
+      else for (const y of [-d / 4, d / 4]) el('line', { x1: -w / 2 + 3, x2: w / 2 - 3, y1: y, y2: y, ...line }, g);
+      break;
+    case 'sideboard-shelf':
+      el('rect', { x: -Math.min(160, w) / 2, y: -d / 2, width: Math.min(160, w), height: 28, 'stroke-dasharray': '4 3', ...line }, g);
+      break;
     case 'chair':
       el('rect', { x: -w / 2, y: -d / 2, width: w, height: 6, ...fillLine }, g);
       break;
@@ -89,9 +113,9 @@ interface ItemView {
 }
 
 export function createPlan2D(container: HTMLElement, store: Store) {
-  const t = room.wallThickness;
+  const maxT = Math.max(...room.wallThickness);
   const b = polygonBounds(room.outline);
-  const margin = t + 34;
+  const margin = maxT + 34;
   const svg = el('svg', {
     viewBox: `${b.minX - margin} ${b.minY - margin} ${b.maxX - b.minX + margin * 2} ${b.maxY - b.minY + margin * 2}`,
     class: 'plan',
@@ -115,39 +139,58 @@ export function createPlan2D(container: HTMLElement, store: Store) {
 
   // --- room
   const gRoom = el('g', {}, svg);
-  el('polygon', { points: outlinePts, fill: 'none', stroke: '#33302c', 'stroke-width': t * 2, 'stroke-linejoin': 'miter' }, gRoom);
+  const spans = wallSpans(room);
+  const poly = (pts: Point[], attrs: Attrs, parent: Element = gRoom) =>
+    el('polygon', { points: pts.map((p) => `${p.x},${p.y}`).join(' '), ...attrs }, parent);
+  const wallRect = (w: WallSpan, s0: number, s1: number, o0: number, o1: number, attrs: Attrs, parent: Element = gRoom) =>
+    poly([wallPoint(w, s0, o0), wallPoint(w, s1, o0), wallPoint(w, s1, o1), wallPoint(w, s0, o1)], attrs, parent);
+  const wallLine = (w: WallSpan, s0: number, s1: number, off: number, attrs: Attrs, parent: Element = gRoom) => {
+    const a = wallPoint(w, s0, off);
+    const c = wallPoint(w, s1, off);
+    return el('line', { x1: a.x, y1: a.y, x2: c.x, y2: c.y, ...attrs }, parent);
+  };
+  for (const w of spans) wallRect(w, -w.extA, w.len + w.extB, 0, w.thickness, { fill: '#33302c' });
   el('polygon', { points: outlinePts, fill: '#fbf8f3' }, gRoom);
   el('rect', { x: b.minX, y: b.minY, width: b.maxX - b.minX, height: b.maxY - b.minY, fill: 'url(#grid-l)', 'clip-path': 'url(#room-clip)' }, gRoom);
 
   // edge lengths
-  polygonEdges(room.outline).forEach(([a, c]) => {
-    const n = outwardNormal(a, c);
-    const len = Math.hypot(c.x - a.x, c.y - a.y);
-    const mx = (a.x + c.x) / 2 + n.x * (t + 14);
-    const my = (a.y + c.y) / 2 + n.y * (t + 14);
-    const vertical = a.x === c.x;
-    el('text', { x: mx, y: my, class: 'dim-label', transform: vertical ? `rotate(-90 ${mx} ${my})` : '' }, gRoom).textContent = `${len}`;
-  });
+  for (const w of spans) {
+    const m = wallPoint(w, w.len / 2, w.thickness + 14);
+    const vertical = w.a.x === w.b.x;
+    el('text', { x: m.x, y: m.y, class: 'dim-label', transform: vertical ? `rotate(-90 ${m.x} ${m.y})` : '' }, gRoom).textContent = `${w.len}`;
+  }
 
-  // windows
-  const opening = (from: Point, to: Point) => {
-    const [a, c] = polygonEdges(room.outline)[findEdge(room.outline, from, to)];
-    return outwardNormal(a, c);
-  };
-  for (const w of room.windows) {
-    const n = opening(w.from, w.to);
-    const pts = [w.from, w.to, { x: w.to.x + n.x * t, y: w.to.y + n.y * t }, { x: w.from.x + n.x * t, y: w.from.y + n.y * t }];
-    el('polygon', { points: pts.map((p) => `${p.x},${p.y}`).join(' '), fill: '#dcebf7', stroke: '#33302c', 'stroke-width': 1 }, gRoom);
-    const m = t / 2;
-    el('line', { x1: w.from.x + n.x * m, y1: w.from.y + n.y * m, x2: w.to.x + n.x * m, y2: w.to.y + n.y * m, stroke: '#5b88b0', 'stroke-width': 1.2 }, gRoom);
+  // windows: niche in the thick wall, frame near the outside
+  const curtainEls: SVGGElement[] = [];
+  for (const win of room.windows) {
+    const w = spans[findEdge(room.outline, win.from, win.to)];
+    const [s0, s1] = [wallParam(w, win.from), wallParam(w, win.to)].sort((p, q) => p - q);
+    const D = Math.min(win.nicheDepth, w.thickness - 6);
+    wallRect(w, s0, s1, 0, D, { fill: '#efe8dd' });
+    wallRect(w, s0, s1, D, D + 7, { fill: '#ffffff', stroke: '#33302c', 'stroke-width': 0.8 });
+    wallLine(w, s0, s1, D + 3.5, { stroke: '#5b88b0', 'stroke-width': 1.2 });
+    const cur = win.curtain;
+    if (cur) {
+      const g = el('g', { class: 'curtain' }, gRoom);
+      curtainEls.push(g);
+      wallLine(w, s0 - cur.panelWidth - 6, s1 + cur.panelWidth + 6, -cur.offset, { stroke: '#8c847a', 'stroke-width': 1 }, g);
+      for (const [p0, p1] of [
+        [s0 - cur.panelWidth + cur.overlap, s0 + cur.overlap],
+        [s1 - cur.overlap, s1 - cur.overlap + cur.panelWidth],
+      ]) {
+        const pts: Point[] = [];
+        for (let sx = p0, k = 0; sx <= p1 + 0.01; sx += 3.4, k++) pts.push(wallPoint(w, Math.min(sx, p1), -cur.offset + (k % 2 ? 2.6 : -2.6)));
+        el('polyline', { points: pts.map((p) => `${p.x},${p.y}`).join(' '), fill: 'none', stroke: '#a39a8d', 'stroke-width': 1.2, 'stroke-linejoin': 'round' }, g);
+      }
+    }
   }
 
   // doors
   const swingAreas: SVGPathElement[] = [];
   for (const d of room.doors) {
-    const n = opening(d.from, d.to);
-    const pts = [d.from, d.to, { x: d.to.x + n.x * (t + 1), y: d.to.y + n.y * (t + 1) }, { x: d.from.x + n.x * (t + 1), y: d.from.y + n.y * (t + 1) }];
-    el('polygon', { points: pts.map((p) => `${p.x},${p.y}`).join(' '), fill: '#fbf8f3' }, gRoom);
+    const w = spans[findEdge(room.outline, d.from, d.to)];
+    const [s0, s1] = [wallParam(w, d.from), wallParam(w, d.to)].sort((p, q) => p - q);
+    wallRect(w, s0, s1, -0.5, w.thickness + 1, { fill: '#fbf8f3' });
     const s = doorSwing(d, room.outline);
     const arc = `M ${s.closedEnd.x} ${s.closedEnd.y} A ${s.radius} ${s.radius} 0 0 ${s.sweep} ${s.openEnd.x} ${s.openEnd.y}`;
     swingAreas.push(el('path', { d: `M ${s.hinge.x} ${s.hinge.y} L ${s.closedEnd.x} ${s.closedEnd.y} ${arc.slice(arc.indexOf('A'))} Z`, class: 'swing-area' }, gRoom));
@@ -168,7 +211,7 @@ export function createPlan2D(container: HTMLElement, store: Store) {
   for (const p of ordered) {
     const def = catalog.get(p.id)!;
     const root = el('g', { class: 'item', 'data-id': p.id }, gItems);
-    root.style.color = def.color;
+    root.style.color = darken(def.color, 0.38);
     const rotor = el('g', {}, root);
     el('rect', {
       x: -def.w / 2,
@@ -178,7 +221,7 @@ export function createPlan2D(container: HTMLElement, store: Store) {
       rx: def.kind === 'rug' ? 2 : 1.5,
       class: 'item-body',
       fill: tint(def.color, def.floor ? 0.55 : 0.35),
-      stroke: def.color,
+      stroke: darken(def.color, 0.38),
     }, rotor);
     drawSymbol(rotor, def);
     // front marker
@@ -243,6 +286,7 @@ export function createPlan2D(container: HTMLElement, store: Store) {
     const conflicts = computeConflicts(store.placements, catalog, room);
     const s = store.settings;
     swingAreas.forEach((a) => a.classList.toggle('active', s.respectDoorSwing));
+    curtainEls.forEach((c) => (c.style.display = s.showCurtains ? '' : 'none'));
     for (const p of store.placements) {
       const v = items.get(p.id);
       if (!v) continue;
