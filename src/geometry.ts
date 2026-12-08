@@ -163,6 +163,96 @@ export function wallDistances(r: Rect, poly: Point[]) {
   return { left, right, top, bottom, cx, cy };
 }
 
+// ---------------------------------------------------------------- chairs under tables
+
+const CHAIRS = new Set(['chair', 'shell-chair']);
+const TABLES = new Set(['table', 'desk', 'trestle-table']);
+/** Front direction of a placement in plan coordinates (rot 0 = +y). */
+const FRONT: Point[] = [
+  { x: 0, y: 1 },
+  { x: -1, y: 0 },
+  { x: 0, y: -1 },
+  { x: 1, y: 0 },
+];
+/** How far a chair may go under a table, as a share of its depth (the backrest stays out). */
+const TUCK = 0.65;
+
+/**
+ * A chair facing a table may be pushed under it until only the backrest sticks out.
+ * Every other overlap stays a collision.
+ */
+export function overlapAllowed(a: FurnitureDef, pa: Placement, ra: Rect, b: FurnitureDef, pb: Placement, rb: Rect): boolean {
+  let chair: Placement;
+  let rc: Rect;
+  let rt: Rect;
+  if (CHAIRS.has(a.kind) && TABLES.has(b.kind)) [chair, rc, rt] = [pa, ra, rb];
+  else if (CHAIRS.has(b.kind) && TABLES.has(a.kind)) [chair, rc, rt] = [pb, rb, ra];
+  else return false;
+  const ix = Math.min(rc.maxX, rt.maxX) - Math.max(rc.minX, rt.minX);
+  const iy = Math.min(rc.maxY, rt.maxY) - Math.max(rc.minY, rt.minY);
+  const fx = ix / (rc.maxX - rc.minX);
+  const fy = iy / (rc.maxY - rc.minY);
+  // the chair enters along the axis where it is covered least
+  const alongX = fx <= fy;
+  if ((alongX ? fx : fy) > TUCK + EPS) return false;
+  const toTable = alongX
+    ? { x: Math.sign((rt.minX + rt.maxX) / 2 - (rc.minX + rc.maxX) / 2), y: 0 }
+    : { x: 0, y: Math.sign((rt.minY + rt.maxY) / 2 - (rc.minY + rc.maxY) / 2) };
+  const f = FRONT[((chair.rot % 4) + 4) % 4];
+  return f.x * toTable.x + f.y * toTable.y > 0;
+}
+
+// ---------------------------------------------------------------- standing against a wall
+
+/** A straight face a piece can stand against: x = at or y = at, between from and to. */
+export interface WallFace {
+  axis: 'x' | 'y';
+  at: number;
+  from: number;
+  to: number;
+  /** Rotation that turns a piece's front away from this face, into the room. */
+  rot: number;
+}
+
+const rotForFront = (f: Point) => FRONT.findIndex((d) => Math.abs(d.x - f.x) < EPS && Math.abs(d.y - f.y) < EPS);
+
+/** Room walls and the room-facing sides of fixtures (radiators). */
+export function wallFaces(room: RoomDef): WallFace[] {
+  const faces: WallFace[] = [];
+  for (const [a, b] of polygonEdges(room.outline)) {
+    const n = outwardNormal(a, b);
+    const rot = rotForFront({ x: -n.x, y: -n.y });
+    if (rot < 0) continue;
+    if (a.y === b.y) faces.push({ axis: 'y', at: a.y, from: Math.min(a.x, b.x), to: Math.max(a.x, b.x), rot });
+    else if (a.x === b.x) faces.push({ axis: 'x', at: a.x, from: Math.min(a.y, b.y), to: Math.max(a.y, b.y), rot });
+  }
+  for (const f of room.fixtures) {
+    const r = fixtureRect(f);
+    faces.push({ axis: 'y', at: r.minY, from: r.minX, to: r.maxX, rot: 2 });
+    faces.push({ axis: 'y', at: r.maxY, from: r.minX, to: r.maxX, rot: 0 });
+    faces.push({ axis: 'x', at: r.minX, from: r.minY, to: r.maxY, rot: 1 });
+    faces.push({ axis: 'x', at: r.maxX, from: r.minY, to: r.maxY, rot: 3 });
+  }
+  return faces;
+}
+
+/** Faces the rect stands flush against (within tol) on the side the face looks at. */
+export function wallContacts(r: Rect, faces: WallFace[], tol = 1.5): WallFace[] {
+  return faces.filter((f) => {
+    // side of the rect that would touch this face
+    const side = f.rot === 0 ? r.minY : f.rot === 2 ? r.maxY : f.rot === 1 ? r.maxX : r.minX;
+    if (Math.abs(side - f.at) > tol) return false;
+    const [lo, hi] = f.axis === 'y' ? [r.minX, r.maxX] : [r.minY, r.maxY];
+    return Math.min(hi, f.to) - Math.max(lo, f.from) > Math.min(15, (hi - lo) / 3);
+  });
+}
+
+/** Overlap length of the rect with a face, along the face. */
+export function contactLength(r: Rect, f: WallFace): number {
+  const [lo, hi] = f.axis === 'y' ? [r.minX, r.maxX] : [r.minY, r.maxY];
+  return Math.min(hi, f.to) - Math.max(lo, f.from);
+}
+
 export interface ItemConflicts {
   wall: boolean;
   door: boolean;
@@ -185,7 +275,9 @@ export function computeConflicts(
     const door = !def.floor && swings.some((s) => rectHitsSwing(r, s));
     const overlaps = def.floor
       ? []
-      : rects.filter((o) => o.p.id !== p.id && !o.def.floor && rectsOverlap(r, o.r)).map((o) => o.p.id);
+      : rects
+          .filter((o) => o.p.id !== p.id && !o.def.floor && rectsOverlap(r, o.r) && !overlapAllowed(def, p, r, o.def, o.p, o.r))
+          .map((o) => o.p.id);
     out.set(p.id, { wall, door, overlaps });
   }
   return out;

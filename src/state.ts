@@ -1,7 +1,11 @@
 import { defaultLayout, furniture } from './data/furniture';
 import { room } from './data/room';
 import {
+  contactLength,
   doorSwing,
+  overlapAllowed,
+  wallContacts,
+  wallFaces,
   fixtureRect,
   footprint,
   footprintSize,
@@ -12,6 +16,10 @@ import {
 import type { FurnitureDef, LayoutFile, Placement, Settings } from './types';
 
 const STORAGE_KEY = 'cozy-paradise:v2';
+
+/** Pieces that turn their front into the room when pushed against a wall (back / long side to the wall). */
+const WALL_KINDS = new Set(['wardrobe', 'open-wardrobe', 'shelf', 'sideboard', 'sideboard-shelf', 'nightstand', 'bed', 'sofa', 'desk', 'trestle-table', 'table']);
+const faces = wallFaces(room);
 
 export const catalog = new Map<string, FurnitureDef>(furniture.map((f) => [f.id, f]));
 
@@ -118,7 +126,8 @@ export class Store {
         if (o.id === cand.id || o.hidden) continue;
         const odef = catalog.get(o.id);
         if (!odef || odef.floor) continue;
-        if (rectsOverlap(r, footprint(odef, o))) return false;
+        const or = footprint(odef, o);
+        if (rectsOverlap(r, or) && !overlapAllowed(def, cand, r, odef, o, or)) return false;
       }
     }
     if (s.respectDoorSwing && this.swings.some((sw) => rectHitsSwing(r, sw))) return false;
@@ -165,11 +174,77 @@ export class Store {
     const target = this.snapPlacement({ ...p, x, y });
     if (target.x === p.x && target.y === p.y) return;
     const free = !this.isAllowed(p); // currently stuck in a conflict: let it move out freely
-    const candidates = [target, { ...p, x: target.x }, { ...p, y: target.y }];
-    const next = candidates.find((c) => free || this.isAllowed(c));
-    if (!next || (next.x === p.x && next.y === p.y)) return;
-    Object.assign(p, { x: next.x, y: next.y });
+    const same = (c: Placement) => c.x === p.x && c.y === p.y;
+    let next: Placement | null = null;
+    if (free || this.isAllowed(target)) next = target;
+    else {
+      // go as far as possible towards the pointer, then slide along whatever stopped us
+      const base = this.slideTowards(p, target) ?? p;
+      const slides = [{ ...base, x: target.x }, { ...base, y: target.y }]
+        .map((c) => this.slideTowards(base, c))
+        .filter((c): c is Placement => !!c && !same(c));
+      slides.sort((a, b) => Math.hypot(b.x - base.x, b.y - base.y) - Math.hypot(a.x - base.x, a.y - base.y));
+      next = slides[0] ?? base;
+    }
+    if (!next) return;
+    next = this.orientToWall(p, next) ?? next;
+    if (next.x === p.x && next.y === p.y && next.rot === p.rot) return;
+    Object.assign(p, { x: next.x, y: next.y, rot: next.rot });
     this.emit();
+  }
+
+  /** Furthest allowed point on the way from p to target (so a piece pushed hard against a wall ends flush). */
+  private slideTowards(p: Placement, target: Placement): Placement | null {
+    const dist = Math.hypot(target.x - p.x, target.y - p.y);
+    const steps = Math.min(400, Math.ceil(dist * 2));
+    let best: Placement | null = null;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps;
+      const c = { ...p, x: p.x + (target.x - p.x) * t, y: p.y + (target.y - p.y) * t };
+      if (!this.isAllowed(c)) break;
+      best = c;
+    }
+    if (!best) return null;
+    // land on whole centimetres where that stays allowed
+    const rounded = { ...best, x: Math.round(best.x * 2) / 2, y: Math.round(best.y * 2) / 2 };
+    return this.isAllowed(rounded) ? rounded : best;
+  }
+
+  /**
+   * When a wall-standing piece newly touches a wall (or radiator), turn it so its back faces
+   * that wall and keep it flush. Returns null if nothing changes or the turned piece doesn't fit.
+   */
+  private orientToWall(prev: Placement | null, cand: Placement): Placement | null {
+    const def = catalog.get(cand.id)!;
+    if (!WALL_KINDS.has(def.kind)) return null;
+    const before = prev && !prev.hidden ? wallContacts(footprint(def, prev), faces) : [];
+    const r = footprint(def, cand);
+    const after = wallContacts(r, faces);
+    if (after.some((f) => f.rot === cand.rot)) return null; // already facing away from a touched wall
+    const fresh = after.filter((f) => !before.includes(f));
+    if (!fresh.length) return null;
+    const face = fresh.sort((a, b) => contactLength(r, b) - contactLength(r, a))[0];
+    const [sx, sy] = footprintSize(def, face.rot);
+    let { x, y } = cand;
+    const clamp = (v: number, half: number) => (face.to - face.from >= 2 * half ? Math.min(Math.max(v, face.from + half), face.to - half) : v);
+    if (face.axis === 'y') {
+      y = face.rot === 0 ? face.at + sy / 2 : face.at - sy / 2;
+      x = clamp(x, sx / 2);
+    } else {
+      x = face.rot === 3 ? face.at + sx / 2 : face.at - sx / 2;
+      y = clamp(y, sy / 2);
+    }
+    let turned: Placement = { ...cand, x, y, rot: face.rot };
+    // grid along the wall, flush across it
+    const snapped = this.snapPlacement(turned);
+    turned = face.axis === 'y' ? { ...turned, x: snapped.x } : { ...turned, y: snapped.y };
+    if (this.isAllowed(turned)) return turned;
+    // try a little sideways along the wall before giving up
+    for (const d of [5, -5, 10, -10, 20, -20, 30, -30]) {
+      const c = face.axis === 'y' ? { ...turned, x: turned.x + d } : { ...turned, y: turned.y + d };
+      if (this.isAllowed(c)) return c;
+    }
+    return null;
   }
 
   /** Rotate by quarter turns (+1 = clockwise). Nudges the piece nearby if it no longer fits. */
@@ -229,9 +304,10 @@ export class Store {
     const p = this.get(id);
     if (!p) return;
     const target = this.snapPlacement({ ...p, x, y, hidden: false });
-    const next = this.nearestFree(target, 60) ?? target;
-    if (!p.hidden && next.x === p.x && next.y === p.y && this.selected === id) return;
-    Object.assign(p, { x: next.x, y: next.y, hidden: false });
+    let next = this.nearestFree(target, 60) ?? target;
+    next = this.orientToWall(p, next) ?? next;
+    if (!p.hidden && next.x === p.x && next.y === p.y && next.rot === p.rot && this.selected === id) return;
+    Object.assign(p, { x: next.x, y: next.y, rot: next.rot, hidden: false });
     this.selected = id;
     this.emit();
   }
