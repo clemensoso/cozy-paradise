@@ -187,6 +187,7 @@ export function createPlan2D(container: HTMLElement, store: Store) {
 
   // doors
   const swingAreas: SVGPathElement[] = [];
+  const doorEls: SVGGElement[] = [];
   for (const d of room.doors) {
     const w = spans[findEdge(room.outline, d.from, d.to)];
     const [s0, s1] = [wallParam(w, d.from), wallParam(w, d.to)].sort((p, q) => p - q);
@@ -194,8 +195,10 @@ export function createPlan2D(container: HTMLElement, store: Store) {
     const s = doorSwing(d, room.outline);
     const arc = `M ${s.closedEnd.x} ${s.closedEnd.y} A ${s.radius} ${s.radius} 0 0 ${s.sweep} ${s.openEnd.x} ${s.openEnd.y}`;
     swingAreas.push(el('path', { d: `M ${s.hinge.x} ${s.hinge.y} L ${s.closedEnd.x} ${s.closedEnd.y} ${arc.slice(arc.indexOf('A'))} Z`, class: 'swing-area' }, gRoom));
-    el('path', { d: arc, fill: 'none', stroke: '#33302c', 'stroke-width': 1, 'stroke-dasharray': '4 3' }, gRoom);
-    el('line', { x1: s.hinge.x, y1: s.hinge.y, x2: s.openEnd.x, y2: s.openEnd.y, stroke: '#33302c', 'stroke-width': 4 }, gRoom);
+    const gDoor = el('g', { class: 'door' }, gRoom);
+    doorEls.push(gDoor);
+    el('path', { d: arc, fill: 'none', stroke: '#33302c', 'stroke-width': 1, 'stroke-dasharray': '4 3' }, gDoor);
+    el('line', { x1: s.hinge.x, y1: s.hinge.y, x2: s.openEnd.x, y2: s.openEnd.y, stroke: '#33302c', 'stroke-width': 4 }, gDoor);
   }
 
   // fixtures (radiators)
@@ -287,6 +290,7 @@ export function createPlan2D(container: HTMLElement, store: Store) {
     const s = store.settings;
     swingAreas.forEach((a) => a.classList.toggle('active', s.respectDoorSwing));
     curtainEls.forEach((c) => (c.style.display = s.showCurtains ? '' : 'none'));
+    doorEls.forEach((d) => (d.style.display = s.showDoor ? '' : 'none'));
     for (const p of store.placements) {
       const v = items.get(p.id);
       if (!v) continue;

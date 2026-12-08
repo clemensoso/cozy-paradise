@@ -23,6 +23,7 @@ const defaultSettings: Settings = {
   respectDoorSwing: true,
   showDimensions: true,
   showCurtains: true,
+  showDoor: true,
 };
 
 type Listener = () => void;

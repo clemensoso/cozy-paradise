@@ -312,6 +312,7 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
   });
 
   // --- door leaves: Altbau panel doors (Kassettentür)
+  const doorLeaves: THREE.Group[] = [];
   for (const d of room.doors) {
     const sw = doorSwing(d, room.outline);
     const dir = { x: (sw.openEnd.x - sw.hinge.x) / sw.radius, y: (sw.openEnd.y - sw.hinge.y) / sw.radius };
@@ -344,6 +345,7 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
     leaf.rotation.y = Math.atan2(-dir.y, dir.x);
     leaf.position.set(sw.hinge.x + alongWall.x * (th / 2 + 2), 0, sw.hinge.y + alongWall.y * (th / 2 + 2));
     scene.add(leaf);
+    doorLeaves.push(leaf);
   }
 
   // --- radiators: ribbed Altbau radiators
@@ -492,6 +494,7 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
       g.rotation.y = (-p.rot * Math.PI) / 2;
     }
     curtainGroups.forEach((g) => (g.visible = store.settings.showCurtains));
+    doorLeaves.forEach((g) => (g.visible = store.settings.showDoor));
     const sel = store.selected ? store.get(store.selected) : null;
     if (sel && !sel.hidden) {
       const [sx, sy] = footprintSize(catalog.get(sel.id)!, sel.rot);

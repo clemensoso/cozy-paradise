@@ -139,6 +139,7 @@ export interface Settings {
   respectDoorSwing: boolean;
   showDimensions: boolean;
   showCurtains: boolean;
+  showDoor: boolean;
 }
 
 export interface Rect {

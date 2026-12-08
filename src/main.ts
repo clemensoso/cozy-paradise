@@ -10,7 +10,7 @@ import {
   Eye,
   EyeOff,
   FolderOpen,
-  House,
+  CircleLetterC,
   icon,
   Info,
   Magnet,
@@ -46,7 +46,7 @@ function h<K extends keyof HTMLElementTagNameMap>(
 const name = (id: string) => catalog.get(id)?.name ?? id;
 const fmt = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 1 });
 
-$('#brand-logo').append(icon(House, 20));
+$('#brand-logo').append(icon(CircleLetterC, 26));
 
 // ------------------------------------------------------------------ panel sizes
 
@@ -256,6 +256,7 @@ pages.get('anzeige')!.append(
     sectionTitle('Hilfen'),
     toggleCard('showDimensions', 'Abstände zu den Wänden', 'Zeigt die freien Maße um das ausgewählte Möbel'),
     toggleCard('showCurtains', 'Vorhänge', 'Vorhänge an den Fenstern ein- oder ausblenden'),
+    toggleCard('showDoor', 'Tür', 'Türblatt und Schwenkbogen ein- oder ausblenden'),
   ),
   h(
     'div',
