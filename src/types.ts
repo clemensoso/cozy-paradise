@@ -115,6 +115,10 @@ export interface FurnitureDef {
   variant?: string;
   /** Lies flat on the floor (rugs): ignored by furniture and door collisions. */
   floor?: boolean;
+  /** Short description for the furniture cards. */
+  desc?: string;
+  /** A switched-on lamp that belongs to the piece (sits on or in it). */
+  lamp?: 'globe' | 'mushroom' | 'desk';
 }
 
 /** Position of one piece. x/y = centre of the footprint. rot = quarter turns clockwise (0..3). */

@@ -6,10 +6,12 @@ export {
   Box,
   CircleHelp,
   Download,
+  Eraser,
   Eye,
   EyeOff,
   FolderOpen,
   Info,
+  LayoutGrid,
   Magnet,
   MoveDownLeft,
   MoveDownRight,
@@ -35,11 +37,26 @@ export function icon(node: IconNode, size = 18, strokeWidth = 1.75): SVGElement 
 
 // ---- custom icons in Lucide style (24 × 24 grid, stroke = currentColor)
 
-/** Brand mark: bold ring with a C, as in the Buchmacher tool. Use with strokeWidth ≈ 2.4. */
-export const LogoC: IconNode = [
-  ['circle', { cx: '12', cy: '12', r: '9.6' }],
-  ['path', { d: 'M15.1 9.3a4.1 4.1 0 1 0 0 5.4' }],
-];
+/** Brand mark, identical to the logo in the portfolio nav (ring + C, 880 grid, stroke 80). */
+export function logoMark(size = 25): SVGSVGElement {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 880 880');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '80');
+  const c = document.createElementNS(ns, 'circle');
+  c.setAttribute('cx', '440');
+  c.setAttribute('cy', '440');
+  c.setAttribute('r', '350');
+  const p = document.createElementNS(ns, 'path');
+  p.setAttribute('d', 'M597.6 349 A182 182 0 1 0 606.3 514');
+  svg.append(c, p);
+  return svg;
+}
 
 /** Camera (dot + view cone) outside the bottom-right corner of the room, looking in. Rotate for other corners. */
 export const ViewCorner: IconNode = [

@@ -587,4 +587,17 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
   store.subscribe(update);
   update();
   applyView();
+
+  const floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  return {
+    /** Plan coordinates (cm) of the floor point under a screen position, or null. */
+    clientToPlan(x: number, y: number) {
+      const rect = canvas.getBoundingClientRect();
+      if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return null;
+      const ndc = new THREE.Vector2(((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1);
+      raycaster.setFromCamera(ndc, camera);
+      const hit = raycaster.ray.intersectPlane(floorPlane, new THREE.Vector3());
+      return hit ? { x: hit.x, y: hit.z } : null;
+    },
+  };
 }

@@ -91,9 +91,6 @@ function drawSymbol(g: SVGGElement, def: FurnitureDef) {
     case 'nightstand':
       el('line', { x1: -w / 2, x2: w / 2, y1: -d / 2 + 3, y2: -d / 2 + 3, ...line }, g);
       break;
-    case 'pouf':
-      for (let i = 1; i < 4; i++) el('line', { x1: -w / 2 + 8, x2: w / 2 - 8, y1: -d / 2 + (d * i) / 4, y2: -d / 2 + (d * i) / 4, ...line }, g);
-      break;
     case 'round-cabinet':
       el('circle', { r: w / 2 - 5, ...line }, g);
       break;
@@ -340,4 +337,17 @@ export function createPlan2D(container: HTMLElement, store: Store) {
 
   store.subscribe(update);
   update();
+
+  return {
+    /** Plan coordinates (cm) of a screen point, or null outside the drawing. */
+    clientToPlan(x: number, y: number) {
+      const pt = svg.createSVGPoint();
+      pt.x = x;
+      pt.y = y;
+      const r = svg.getBoundingClientRect();
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+      const p = pt.matrixTransform(svg.getScreenCTM()!.inverse());
+      return { x: p.x, y: p.y };
+    },
+  };
 }

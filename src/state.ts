@@ -206,6 +206,68 @@ export class Store {
     this.emit();
   }
 
+  /** Nearest allowed spot to a placement (spiral search), or null. */
+  private nearestFree(p: Placement, radius = 150): Placement | null {
+    if (this.isAllowed(p)) return p;
+    const step = this.settings.snap ? Math.max(5, this.settings.gridSize) : 5;
+    const offsets: [number, number][] = [];
+    for (let dx = -radius; dx <= radius; dx += step)
+      for (let dy = -radius; dy <= radius; dy += step) offsets.push([dx, dy]);
+    offsets.sort((a, b) => Math.hypot(...a) - Math.hypot(...b));
+    for (const [dx, dy] of offsets) {
+      const c = { ...p, x: p.x + dx, y: p.y + dy };
+      if (this.isAllowed(c)) return c;
+    }
+    return null;
+  }
+
+  /**
+   * Put a piece at a plan position (drag from the catalogue). Shows it if hidden and
+   * moves it to the closest free spot; if there is none it lands where it was dropped.
+   */
+  placeAt(id: string, x: number, y: number) {
+    const p = this.get(id);
+    if (!p) return;
+    const target = this.snapPlacement({ ...p, x, y, hidden: false });
+    const next = this.nearestFree(target, 60) ?? target;
+    if (!p.hidden && next.x === p.x && next.y === p.y && this.selected === id) return;
+    Object.assign(p, { x: next.x, y: next.y, hidden: false });
+    this.selected = id;
+    this.emit();
+  }
+
+  /** Show a hidden piece at its last position, or the closest free spot to it. */
+  addToRoom(id: string) {
+    const p = this.get(id);
+    if (!p) return;
+    const next = this.nearestFree({ ...p, hidden: false }, 300) ?? { ...p };
+    Object.assign(p, { x: next.x, y: next.y, hidden: false });
+    this.selected = id;
+    this.emit();
+  }
+
+  /** Restore a snapshot of one placement (cancelled drag). */
+  restore(snapshot: Placement, selected: string | null) {
+    const p = this.get(snapshot.id);
+    if (!p) return;
+    Object.assign(p, snapshot);
+    this.selected = selected;
+    this.emit();
+  }
+
+  /** Hide every piece. */
+  clearRoom() {
+    this.placements.forEach((p) => (p.hidden = true));
+    this.selected = null;
+    this.emit();
+  }
+
+  /** Show every piece where it was last placed. */
+  showAll() {
+    this.placements.forEach((p) => (p.hidden = false));
+    this.emit();
+  }
+
   resetLayout() {
     this.placements = normalize(clonePlacements(defaultLayout));
     this.selected = null;

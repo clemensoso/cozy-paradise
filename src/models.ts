@@ -338,9 +338,12 @@ function openWardrobe(g: THREE.Group, f: FurnitureDef) {
       const y = 9.8 + k * step;
       box(g, inW, t, d - 2, 0, y, 1, white);
     }
+    const lampRow = 3;
     for (let k = 0; k < rows; k++) {
-      const y = 9.8 + k * step + (k === 0 ? t : t);
-      stacks(g, rnd, pick, -inW / 2 + 4, inW / 2 - 4, y, Math.max(2, Math.floor((step - 8) / 4.6)));
+      const y = 9.8 + k * step + t;
+      const withLamp = f.lamp === 'globe' && k === lampRow;
+      stacks(g, rnd, pick, withLamp ? -inW / 2 + 34 : -inW / 2 + 4, inW / 2 - 4, y, Math.max(2, Math.floor((step - 8) / 4.6)));
+      if (withLamp) globeLamp(g, -inW / 2 + 16, y, 3);
     }
   }
 }
@@ -489,30 +492,78 @@ function roundCabinet(g: THREE.Group, f: FurnitureDef) {
   cyl(g, r - 2.5, r - 2.5, 0.4, 0, f.h, 0, mat('#e6e4df', 0.4), seg);
 }
 
-/** Low, puffy ottoman with quilted rolls (Togo style). */
+/** Togo-style ottoman, drawn schematically as a soft, well-rounded block. */
 function pouf(g: THREE.Group, f: FurnitureDef) {
   const m = new THREE.MeshStandardMaterial({ color: f.color, roughness: 1 });
-  const baseH = f.h * 0.55;
-  const base = new THREE.Mesh(new RoundedBoxGeometry(f.w, baseH, f.d, 4, Math.min(12, baseH / 2 - 0.5)), m);
-  base.position.y = baseH / 2;
-  g.add(base);
-  const rolls = 4;
-  const rr = (f.h - baseH * 0.55) / 2;
-  const depth = f.d / rolls;
-  for (let i = 0; i < rolls; i++) {
-    const roll = new THREE.Mesh(new THREE.CapsuleGeometry(rr, f.w - 2 * rr - 4, 6, 14), m);
-    roll.rotation.z = Math.PI / 2;
-    roll.scale.set(1, 1, (depth / (2 * rr)) * 1.08);
-    roll.position.set(0, f.h - rr, -f.d / 2 + depth * (i + 0.5));
-    g.add(roll);
-  }
-  // pinched seams on the sides
-  for (const s of [-1, 1]) {
-    const seam = new THREE.Mesh(new THREE.CapsuleGeometry(rr * 0.55, f.d - 2 * rr, 4, 10), m);
-    seam.rotation.x = Math.PI / 2;
-    seam.position.set(s * (f.w / 2 - rr * 0.4), baseH * 0.6, 0);
-    g.add(seam);
-  }
+  const r = Math.min(15, f.h / 2 - 0.5);
+  const body = new THREE.Mesh(new RoundedBoxGeometry(f.w, f.h, f.d, 8, r), m);
+  body.position.y = f.h / 2;
+  g.add(body);
+}
+
+// ---------------------------------------------------------------- lamps (switched on)
+
+const glow = new THREE.MeshStandardMaterial({ color: '#fff6e6', emissive: '#ffd59a', emissiveIntensity: 1.6, roughness: 0.6 });
+const bulb = new THREE.MeshBasicMaterial({ color: '#fff3dc' });
+
+/** Warm point light; distances are in cm, so the intensity is large. */
+function warmLight(g: THREE.Object3D, x: number, y: number, z: number, intensity = 9000) {
+  const l = new THREE.PointLight('#ffc27a', intensity, 0, 2);
+  l.position.set(x, y, z);
+  g.add(l);
+  return l;
+}
+
+function noShadow(o: THREE.Object3D) {
+  o.traverse((c) => (c.userData.noShadow = true));
+  return o;
+}
+
+/** Opal glass sphere on a small base, standing on a shelf. */
+function globeLamp(g: THREE.Object3D, x: number, y: number, z: number, r = 11) {
+  cyl(g, 4, 5, 2.5, x, y, z, mat('#2d2d2d', 0.4), 16);
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(r, 32, 20), glow);
+  ball.position.set(x, y + 2.5 + r, z);
+  g.add(noShadow(ball));
+  warmLight(g, x, y + 2.5 + r, z + r + 4, 12000);
+}
+
+/** Mushroom table lamp (white dome on a slim stem). */
+function mushroomLamp(g: THREE.Object3D, x: number, y: number, z: number) {
+  const white = new THREE.MeshStandardMaterial({ color: '#f4f2ec', roughness: 0.5 });
+  cyl(g, 6.5, 7, 1.5, x, y, z, white, 28);
+  cyl(g, 1.1, 1.1, 24, x, y + 1.5, z, white, 10);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(13, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2), white);
+  dome.position.set(x, y + 25, z);
+  g.add(dome);
+  const under = new THREE.Mesh(new THREE.CircleGeometry(12.6, 32), bulb);
+  under.rotation.x = Math.PI / 2;
+  under.position.set(x, y + 25.05, z);
+  g.add(noShadow(under));
+  warmLight(g, x, y + 21, z, 9000);
+}
+
+/** Articulated black desk lamp, shade pointing down and forward. */
+function deskLamp(g: THREE.Object3D, x: number, y: number, z: number) {
+  const black = new THREE.MeshStandardMaterial({ color: '#1c1c1c', roughness: 0.4, metalness: 0.3 });
+  cyl(g, 7, 7.5, 2, x, y, z, black, 24);
+  const elbow: V3 = [x + 4, y + 34, z - 6];
+  const head: V3 = [x - 10, y + 46, z + 16];
+  tube(g, [x, y + 2, z], elbow, 0.8, black);
+  tube(g, elbow, head, 0.8, black);
+  const shadeG = new THREE.Group();
+  shadeG.position.set(...head);
+  shadeG.rotation.x = 0.5;
+  const shadeMesh = new THREE.Mesh(new THREE.CylinderGeometry(3, 8, 11, 24, 1, true), new THREE.MeshStandardMaterial({ color: '#1c1c1c', roughness: 0.4, side: THREE.DoubleSide }));
+  shadeMesh.position.y = -5.5;
+  shadeG.add(shadeMesh);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(7.6, 24), bulb);
+  disc.rotation.x = Math.PI / 2;
+  disc.position.y = -10.5;
+  shadeG.add(noShadow(disc));
+  g.add(shadeG);
+  const lp = new THREE.Vector3(0, -14, 0).applyEuler(shadeG.rotation).add(shadeG.position);
+  warmLight(g, lp.x, lp.y, lp.z, 7000);
 }
 
 function plant(g: THREE.Group, f: FurnitureDef) {
@@ -555,6 +606,7 @@ export function buildModel(f: FurnitureDef): THREE.Group {
       break;
     case 'trestle-table':
       trestleTable(g, f);
+      if (f.lamp === 'desk') deskLamp(g, f.w / 2 - 22, f.h, -f.d / 2 + 18);
       break;
     case 'glass-table':
       glassTable(g, f);
@@ -588,6 +640,7 @@ export function buildModel(f: FurnitureDef): THREE.Group {
       break;
     case 'round-cabinet':
       roundCabinet(g, f);
+      if (f.lamp === 'mushroom') mushroomLamp(g, 0, f.h + 0.4, 0);
       break;
     case 'pouf':
       pouf(g, f);

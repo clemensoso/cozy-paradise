@@ -14,7 +14,9 @@ import {
   LayoutAll,
   LayoutPlan,
   LayoutSplit,
-  LogoC,
+  logoMark,
+  Eraser,
+  LayoutGrid,
   icon,
   Info,
   Magnet,
@@ -25,7 +27,8 @@ import {
   Undo2,
 } from './icons';
 import { catalog, Store } from './state';
-import type { Settings } from './types';
+import { renderThumbnails } from './thumbnails';
+import type { Placement, Settings } from './types';
 import { createPlan2D } from './view2d';
 import { createView3D } from './view3d';
 
@@ -50,7 +53,7 @@ function h<K extends keyof HTMLElementTagNameMap>(
 const name = (id: string) => catalog.get(id)?.name ?? id;
 const fmt = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 1 });
 
-$('#brand-logo').append(icon(LogoC, 38, 1.95));
+$('#brand-logo').append(logoMark(25));
 
 // ------------------------------------------------------------------ panel sizes
 
@@ -118,8 +121,8 @@ document.querySelectorAll<HTMLElement>('.splitter').forEach((sp) => {
 
 // ------------------------------------------------------------------ views
 
-createPlan2D($('#plan'), store);
-createView3D($('#view3d'), $('#views'), store);
+const plan2d = createPlan2D($('#plan'), store);
+const view3d = createView3D($('#view3d'), $('#views'), store);
 
 // ------------------------------------------------------------------ editor tabs
 
@@ -178,40 +181,116 @@ function toggleCard(key: BoolKey, title: string, sub: string) {
 
 // --- Möbel
 const pMoebel = pages.get('moebel')!;
-const list = h('ul', { class: 'furniture-list' });
+const cards = h('ul', { class: 'furniture-cards' });
 const selectionSection = h('div', { class: 'section' });
 const conflictSection = h('div', { class: 'section' });
+const roomCount = h('span', { class: 'room-count' });
+const roomBtn = (node: IconNode, label: string, fn: () => void) => {
+  const b = h('button', { class: 'soft-btn small', type: 'button' }, icon(node, 16), h('span', {}, label));
+  b.addEventListener('click', fn);
+  return b;
+};
+const clearBtn = roomBtn(Eraser, 'Raum leeren', () => {
+  store.clearRoom();
+  store.notify('Raum geleert. Zieh Möbel aus der Liste in den Grundriss.');
+});
+const showAllBtn = roomBtn(LayoutGrid, 'Alle einblenden', () => store.showAll());
 pMoebel.append(
-  h('p', { class: 'intro' }, 'Wähle ein Möbelstück aus und schiebe es im Grundriss herum. Mit R drehst du es um 90°, über das Auge blendest du es aus.'),
+  h('p', { class: 'intro' }, 'Zieh ein Möbelstück in den Grundriss oder die 3D-Ansicht. Dort verschiebst du es, mit R drehst du es um 90°, über das Auge blendest du es aus.'),
   selectionSection,
-  h('div', { class: 'section' }, sectionTitle('Möbel', 'Alle Möbel aus der Konfiguration. Ausgeblendete Stücke zählen nicht für Kollisionen.'), list),
+  h(
+    'div',
+    { class: 'section' },
+    (() => {
+      const t = sectionTitle('Möbel', 'Alle Möbel aus der Konfiguration. Ausgeblendete Stücke zählen nicht für Kollisionen.');
+      t.append(roomCount);
+      return t;
+    })(),
+    h('div', { class: 'room-bar' }, clearBtn, showAllBtn),
+    cards,
+  ),
   conflictSection,
 );
 
-const rows = new Map<string, HTMLLIElement>();
+const thumbs = renderThumbnails(store.placements.map((p) => catalog.get(p.id)!));
+const cardEls = new Map<string, HTMLLIElement>();
+
+// drag preview image: a small thumbnail hanging above the cursor
+const ghost = h('div', { class: 'drag-ghost' });
+document.body.append(ghost);
+
+let dragging: { id: string; snapshot: Placement; selected: string | null; dropped: boolean } | null = null;
+let pendingMove = 0;
+
 for (const p of store.placements) {
   const def = catalog.get(p.id)!;
-  const swatch = h('span', { class: 'swatch' });
-  swatch.style.background = def.color;
+  const img = h('img', { src: thumbs.get(p.id) ?? '', alt: '', draggable: 'false' });
   const eye = h('button', { class: 'icon-btn', type: 'button', title: 'Ein- oder ausblenden' });
   eye.addEventListener('click', (e) => {
     e.stopPropagation();
     store.setHidden(p.id, !store.get(p.id)?.hidden);
   });
-  const li = h(
+  const dims = def.floor ? `${def.w} × ${def.d} cm` : `${def.w} × ${def.d} × ${def.h} cm`;
+  const card = h(
     'li',
-    {},
-    swatch,
-    h('span', { class: 'name' }, def.name),
-    h('span', { class: 'warn' }),
-    h('span', { class: 'size' }, `${def.w}×${def.d}`),
-    eye,
+    { class: 'card', draggable: 'true', 'data-id': p.id },
+    h('div', { class: 'thumb' }, img, h('span', { class: 'warn' }), h('span', { class: 'badge' }, 'Nicht im Raum')),
+    h(
+      'div',
+      { class: 'card-body' },
+      h('strong', { class: 'name' }, def.name),
+      def.desc ? h('small', { class: 'desc' }, def.desc) : null,
+      h('div', { class: 'card-foot' }, h('span', { class: 'size' }, dims), eye),
+    ),
   );
-  li.addEventListener('click', () => {
-    if (!store.get(p.id)?.hidden) store.select(p.id);
+  card.addEventListener('click', () => {
+    if (store.get(p.id)?.hidden) store.addToRoom(p.id);
+    else store.select(p.id);
   });
-  rows.set(p.id, li);
-  list.append(li);
+  card.addEventListener('dragstart', (e) => {
+    const cur = store.get(p.id)!;
+    dragging = { id: p.id, snapshot: { ...cur }, selected: store.selected, dropped: false };
+    e.dataTransfer!.setData('text/plain', def.name);
+    e.dataTransfer!.effectAllowed = 'move';
+    ghost.replaceChildren(h('img', { src: thumbs.get(p.id) ?? '', alt: '' }));
+    e.dataTransfer!.setDragImage(ghost, 48, 84);
+    card.classList.add('dragging');
+    document.body.classList.add('is-dragging');
+  });
+  card.addEventListener('dragend', () => {
+    card.classList.remove('dragging');
+    document.body.classList.remove('is-dragging');
+    cancelAnimationFrame(pendingMove);
+    if (dragging && !dragging.dropped) store.restore(dragging.snapshot, dragging.selected);
+    dragging = null;
+  });
+  cardEls.set(p.id, card);
+  cards.append(card);
+}
+
+// drop targets: the plan and the 3D view place the piece live while it is dragged over them
+for (const [el, view] of [
+  [$('#panel-plan'), plan2d],
+  [$('#panel-3d'), view3d],
+] as const) {
+  el.addEventListener('dragover', (e) => {
+    if (!dragging) return;
+    const pt = view.clientToPlan(e.clientX, e.clientY);
+    if (!pt) return;
+    e.preventDefault();
+    e.dataTransfer!.dropEffect = 'move';
+    const id = dragging.id;
+    cancelAnimationFrame(pendingMove);
+    pendingMove = requestAnimationFrame(() => store.placeAt(id, pt.x, pt.y));
+  });
+  el.addEventListener('drop', (e) => {
+    if (!dragging) return;
+    e.preventDefault();
+    cancelAnimationFrame(pendingMove);
+    const pt = view.clientToPlan(e.clientX, e.clientY);
+    if (pt) store.placeAt(dragging.id, pt.x, pt.y);
+    dragging.dropped = true;
+  });
 }
 
 // --- Regeln
@@ -353,16 +432,20 @@ function render() {
     return !!c && (c.wall || c.door || c.overlaps.length > 0);
   };
 
-  // list
+  // cards
+  let inRoom = 0;
   for (const p of store.placements) {
-    const li = rows.get(p.id)!;
-    li.classList.toggle('selected', store.selected === p.id);
-    li.classList.toggle('hidden-item', !!p.hidden);
-    const warn = li.querySelector('.warn')!;
-    warn.replaceChildren(...(hasConflict(p.id) ? [icon(TriangleAlert, 16)] : []));
-    const eye = li.querySelector('.icon-btn')!;
+    const card = cardEls.get(p.id)!;
+    if (!p.hidden) inRoom++;
+    card.classList.toggle('selected', store.selected === p.id);
+    card.classList.toggle('hidden-item', !!p.hidden);
+    card.querySelector('.warn')!.replaceChildren(...(hasConflict(p.id) ? [icon(TriangleAlert, 15)] : []));
+    const eye = card.querySelector('.icon-btn')!;
     eye.replaceChildren(icon(p.hidden ? EyeOff : Eye, 17));
   }
+  roomCount.textContent = `${inRoom} / ${store.placements.length} im Raum`;
+  clearBtn.disabled = inRoom === 0;
+  showAllBtn.disabled = inRoom === store.placements.length;
 
   // selection (editor + floating bar)
   const sel = store.selected ? store.get(store.selected) : null;
