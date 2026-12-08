@@ -3,6 +3,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { room } from './data/room';
 import { doorSwing, findEdge, footprintSize, polygonBounds, wallParam, wallSpans } from './geometry';
 import type { WallSpan } from './geometry';
+import { icon, MoveDownLeft, MoveDownRight, MoveUpLeft, MoveUpRight, PersonStanding, Scan } from './icons';
+import type { IconNode } from 'lucide';
 import { buildModel, mat } from './models';
 import { catalog, Store } from './state';
 
@@ -10,6 +12,7 @@ import { catalog, Store } from './state';
 
 interface CameraView {
   name: string;
+  icon: IconNode;
   /** Direction from the room centre to the camera (orbit views). */
   dir?: THREE.Vector3;
   up?: THREE.Vector3;
@@ -132,7 +135,8 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
   scene.add(floor);
 
   const plate = new THREE.Mesh(new THREE.BoxGeometry(b.maxX - b.minX + 2 * maxT + 40, 4, b.maxY - b.minY + 2 * maxT + 40), mat('#d9d2c7', 1));
-  plate.position.set(center.x, -2.05, center.z);
+  // keep the plate well below the floor so the two surfaces never fight for the same depth
+  plate.position.set(center.x, -4, center.z);
   plate.receiveShadow = true;
   scene.add(plate);
 
@@ -291,7 +295,7 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
     s = 0;
     const skirting = (a: number, z: number) => {
       if (z - a < 1) return;
-      along(a, z, 0, 18, -1.8, 0, trimMat, false);
+      along(a, z, 0.2, 17.6, -1.8, 0, trimMat, false);
       along(a, z, 15, 18, -2.6, 0, trimMat, false);
     };
     for (const o of openings.filter((o) => o.door)) {
@@ -301,9 +305,10 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
     skirting(s, w.len);
 
     // stucco cornice (Stuckleiste) under the ceiling
-    along(0, w.len, H - 16, H, -3, 0, trimMat, false);
-    along(0, w.len, H - 10, H, -6.5, 0, trimMat, false);
-    along(0, w.len, H - 5, H, -10, 0, trimMat, false);
+    // tops kept just below the wall top to avoid coplanar faces
+    along(0, w.len, H - 16, H - 0.4, -3, 0, trimMat, false);
+    along(0, w.len, H - 10, H - 0.8, -6.5, 0, trimMat, false);
+    along(0, w.len, H - 5, H - 1.2, -10, 0, trimMat, false);
   });
 
   // --- door leaves: Altbau panel doors (Kassettentür)
@@ -379,20 +384,21 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
     new THREE.Vector3(0.5, 0, 0.5),
     new THREE.Vector3(-0.5, 0, 0.5),
   ]);
-  const selection = new THREE.LineLoop(selGeo, new THREE.LineBasicMaterial({ color: '#e0662f', depthTest: false }));
+  const selection = new THREE.LineLoop(selGeo, new THREE.LineBasicMaterial({ color: '#f5b400', depthTest: false }));
   selection.renderOrder = 10;
   scene.add(selection);
 
   // --- cameras
-  const camera = new THREE.PerspectiveCamera(40, 1, 1, 10000);
+  const camera = new THREE.PerspectiveCamera(40, 1, 8, 6000);
   const views: CameraView[] = [
-    { name: 'Ecke Tür', dir: new THREE.Vector3(1, 1.15, 1) },
-    { name: 'Ecke Fenster unten', dir: new THREE.Vector3(-1, 1.15, 1) },
-    { name: 'Ecke Fenster oben', dir: new THREE.Vector3(-1, 1.15, -1) },
-    { name: 'Ecke Vorsprung', dir: new THREE.Vector3(1, 1.15, -1) },
-    { name: 'Von oben', dir: new THREE.Vector3(0, 1, 0), up: new THREE.Vector3(0, 0, -1) },
+    { name: 'Ecke Tür', icon: MoveUpLeft, dir: new THREE.Vector3(1, 1.15, 1) },
+    { name: 'Ecke Fenster unten', icon: MoveUpRight, dir: new THREE.Vector3(-1, 1.15, 1) },
+    { name: 'Ecke Fenster oben', icon: MoveDownRight, dir: new THREE.Vector3(-1, 1.15, -1) },
+    { name: 'Ecke Vorsprung', icon: MoveDownLeft, dir: new THREE.Vector3(1, 1.15, -1) },
+    { name: 'Von oben', icon: Scan, dir: new THREE.Vector3(0, 1, 0), up: new THREE.Vector3(0, 0, -1) },
     {
       name: 'Augenhöhe Tür',
+      icon: PersonStanding,
       eye: new THREE.Vector3(527, 165, 385),
       target: new THREE.Vector3(150, 120, 140),
       fov: 66,
@@ -434,12 +440,18 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
       wallGroups[i].visible = !!v.up || side <= 1;
     });
     viewBar.querySelectorAll('button').forEach((btn, i) => btn.classList.toggle('active', i === viewIndex));
+    const label = document.getElementById('view-name');
+    if (label) label.textContent = v.name;
     render();
   }
 
   views.forEach((v, i) => {
     const btn = document.createElement('button');
-    btn.textContent = v.name;
+    btn.type = 'button';
+    btn.className = 'icon-btn';
+    btn.dataset.tip = v.name;
+    btn.setAttribute('aria-label', v.name);
+    btn.appendChild(icon(v.icon, 19));
     btn.addEventListener('click', () => {
       viewIndex = i;
       applyView();

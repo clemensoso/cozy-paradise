@@ -1,6 +1,25 @@
+import '@fontsource-variable/geist';
 import './style.css';
+import type { IconNode } from 'lucide';
 import { room } from './data/room';
 import { computeConflicts, footprint } from './geometry';
+import {
+  Armchair,
+  CircleHelp,
+  Download,
+  Eye,
+  EyeOff,
+  FolderOpen,
+  House,
+  icon,
+  Info,
+  Magnet,
+  RotateCcw,
+  RotateCw,
+  SlidersHorizontal,
+  TriangleAlert,
+  Undo2,
+} from './icons';
 import { catalog, Store } from './state';
 import type { Settings } from './types';
 import { createPlan2D } from './view2d';
@@ -9,106 +28,380 @@ import { createView3D } from './view3d';
 const store = new Store();
 const $ = <T extends HTMLElement>(sel: string) => document.querySelector(sel) as T;
 
+type Child = Node | string | null | undefined | false;
+function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string> = {},
+  ...children: Child[]
+): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else e.setAttribute(k, v);
+  }
+  for (const c of children) if (c) e.append(c);
+  return e;
+}
+
+const name = (id: string) => catalog.get(id)?.name ?? id;
+const fmt = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 1 });
+
+$('#brand-logo').append(icon(House, 20));
+
+// ------------------------------------------------------------------ panel sizes
+
+const UI_KEY = 'cozy-paradise:ui';
+const app = $('#app');
+const sizes = { editor: 400, plan: 560 };
+try {
+  Object.assign(sizes, JSON.parse(localStorage.getItem(UI_KEY) ?? '{}'));
+} catch {
+  /* ignore */
+}
+const MIN = { editor: 300, plan: 320, view: 320 };
+
+function applySizes() {
+  const total = app.clientWidth - 28 - 28; // padding + two splitters
+  sizes.editor = Math.min(Math.max(sizes.editor, MIN.editor), Math.max(MIN.editor, total - MIN.plan - MIN.view));
+  sizes.plan = Math.min(Math.max(sizes.plan, MIN.plan), Math.max(MIN.plan, total - sizes.editor - MIN.view));
+  app.style.setProperty('--w-editor', `${sizes.editor}px`);
+  app.style.setProperty('--w-plan', `${sizes.plan}px`);
+}
+if (!localStorage.getItem(UI_KEY)) {
+  const total = window.innerWidth - 56;
+  sizes.editor = Math.round(Math.min(470, Math.max(340, total * 0.25)));
+  sizes.plan = Math.round((total - sizes.editor) / 2);
+}
+applySizes();
+window.addEventListener('resize', applySizes);
+
+document.querySelectorAll<HTMLElement>('.splitter').forEach((sp) => {
+  const index = Number(sp.dataset.index);
+  sp.addEventListener('pointerdown', (e) => {
+    const startX = e.clientX;
+    const start = { ...sizes };
+    sp.setPointerCapture(e.pointerId);
+    sp.classList.add('dragging');
+    document.body.classList.add('resizing');
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      if (index === 0) {
+        sizes.editor = start.editor + dx;
+        sizes.plan = start.plan; // the 3D panel absorbs the change
+      } else {
+        sizes.plan = start.plan + dx;
+      }
+      applySizes();
+    };
+    const up = () => {
+      sp.classList.remove('dragging');
+      document.body.classList.remove('resizing');
+      sp.removeEventListener('pointermove', move);
+      sp.removeEventListener('pointerup', up);
+      localStorage.setItem(UI_KEY, JSON.stringify(sizes));
+    };
+    sp.addEventListener('pointermove', move);
+    sp.addEventListener('pointerup', up);
+  });
+  sp.addEventListener('dblclick', () => {
+    localStorage.removeItem(UI_KEY);
+    const total = window.innerWidth - 56;
+    sizes.editor = Math.round(Math.min(470, Math.max(340, total * 0.25)));
+    sizes.plan = Math.round((total - sizes.editor) / 2);
+    applySizes();
+  });
+});
+
+// ------------------------------------------------------------------ views
+
 createPlan2D($('#plan'), store);
 createView3D($('#view3d'), $('#views'), store);
 
-// --- toggles
-type BoolKey = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
-const toggleDefs: { key: BoolKey; label: string; title: string }[] = [
-  { key: 'snap', label: 'Raster', title: 'Möbel rasten am Raster und an Kanten ein' },
-  { key: 'collideWalls', label: 'Wände', title: 'Möbel können nicht durch Wände oder Heizungen geschoben werden' },
-  { key: 'collideFurniture', label: 'Möbel', title: 'Möbel können sich nicht überlappen' },
-  { key: 'respectDoorSwing', label: 'Türbereich', title: 'Der Schwenkbereich der Tür bleibt frei' },
-  { key: 'showDimensions', label: 'Abstände', title: 'Abstände des ausgewählten Möbels zu den Wänden anzeigen' },
-  { key: 'showCurtains', label: 'Vorhänge', title: 'Vorhänge ein- und ausblenden' },
+// ------------------------------------------------------------------ editor tabs
+
+type TabId = 'moebel' | 'regeln' | 'anzeige' | 'hilfe';
+const tabs: { id: TabId; label: string; icon: IconNode }[] = [
+  { id: 'moebel', label: 'Möbel', icon: Armchair },
+  { id: 'regeln', label: 'Regeln', icon: Magnet },
+  { id: 'anzeige', label: 'Anzeige', icon: SlidersHorizontal },
+  { id: 'hilfe', label: 'Hilfe', icon: CircleHelp },
 ];
-const toggles = $('#toggles');
-for (const t of toggleDefs) {
-  const label = document.createElement('label');
-  label.className = 'toggle';
-  label.title = t.title;
-  const input = document.createElement('input');
-  input.type = 'checkbox';
-  input.checked = store.settings[t.key];
-  input.addEventListener('change', () => store.setSettings({ [t.key]: input.checked }));
-  label.append(input, t.label);
-  if (t.key === 'snap') {
-    const sel = document.createElement('select');
-    for (const g of [1, 5, 10, 25]) {
-      const o = document.createElement('option');
-      o.value = String(g);
-      o.textContent = `${g} cm`;
-      sel.appendChild(o);
-    }
-    sel.value = String(store.settings.gridSize);
-    sel.addEventListener('change', () => store.setSettings({ gridSize: Number(sel.value) }));
-    label.appendChild(sel);
-  }
-  toggles.appendChild(label);
+let activeTab: TabId = (localStorage.getItem('cozy-paradise:tab') as TabId) || 'moebel';
+const tabBar = $('#tabs');
+const body = $('#editor-body');
+const pages = new Map<TabId, HTMLElement>();
+
+for (const t of tabs) {
+  const btn = h('button', { class: 'pill-btn', type: 'button', role: 'tab', 'data-tab': t.id }, icon(t.icon, 18), h('span', {}, t.label));
+  btn.addEventListener('click', () => {
+    activeTab = t.id;
+    localStorage.setItem('cozy-paradise:tab', t.id);
+    showTab();
+  });
+  tabBar.append(btn);
+  const page = h('div', { role: 'tabpanel' });
+  pages.set(t.id, page);
+  body.append(page);
 }
 
-// --- furniture list
-const list = $('#furniture-list');
+function showTab() {
+  tabBar.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => {
+    const on = b.dataset.tab === activeTab;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', String(on));
+  });
+  pages.forEach((p, id) => (p.hidden = id !== activeTab));
+}
+
+function sectionTitle(text: string, tip?: string) {
+  const t = h('h3', { class: 'section-title' }, text);
+  if (tip) {
+    const i = h('span', { class: 'info', title: tip });
+    i.append(icon(Info, 16));
+    t.append(i);
+  }
+  return t;
+}
+
+type BoolKey = { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings];
+const switches = new Map<BoolKey, HTMLInputElement>();
+function toggleCard(key: BoolKey, title: string, sub: string) {
+  const input = h('input', { type: 'checkbox', class: 'switch' });
+  input.addEventListener('change', () => store.setSettings({ [key]: input.checked }));
+  switches.set(key, input);
+  return h('label', { class: 'toggle-card' }, h('div', { class: 'text' }, h('strong', {}, title), h('small', {}, sub)), input);
+}
+
+// --- Möbel
+const pMoebel = pages.get('moebel')!;
+const list = h('ul', { class: 'furniture-list' });
+const selectionSection = h('div', { class: 'section' });
+const conflictSection = h('div', { class: 'section' });
+pMoebel.append(
+  h('p', { class: 'intro' }, 'Wähle ein Möbelstück aus und schiebe es im Grundriss herum. Mit R drehst du es um 90°, über das Auge blendest du es aus.'),
+  selectionSection,
+  h('div', { class: 'section' }, sectionTitle('Möbel', 'Alle Möbel aus der Konfiguration. Ausgeblendete Stücke zählen nicht für Kollisionen.'), list),
+  conflictSection,
+);
+
 const rows = new Map<string, HTMLLIElement>();
 for (const p of store.placements) {
   const def = catalog.get(p.id)!;
-  const li = document.createElement('li');
-  li.innerHTML = `<input type="checkbox" title="Anzeigen / ausblenden"><span class="swatch"></span><span class="name"></span><span class="warn"></span><span class="size"></span>`;
-  (li.querySelector('.swatch') as HTMLElement).style.background = def.color;
-  li.querySelector('.name')!.textContent = def.name;
-  li.querySelector('.size')!.textContent = `${def.w}×${def.d}`;
-  const cb = li.querySelector('input')!;
-  cb.addEventListener('click', (e) => e.stopPropagation());
-  cb.addEventListener('change', () => store.setHidden(p.id, !cb.checked));
+  const swatch = h('span', { class: 'swatch' });
+  swatch.style.background = def.color;
+  const eye = h('button', { class: 'icon-btn', type: 'button', title: 'Ein- oder ausblenden' });
+  eye.addEventListener('click', (e) => {
+    e.stopPropagation();
+    store.setHidden(p.id, !store.get(p.id)?.hidden);
+  });
+  const li = h(
+    'li',
+    {},
+    swatch,
+    h('span', { class: 'name' }, def.name),
+    h('span', { class: 'warn' }),
+    h('span', { class: 'size' }, `${def.w}×${def.d}`),
+    eye,
+  );
   li.addEventListener('click', () => {
     if (!store.get(p.id)?.hidden) store.select(p.id);
   });
   rows.set(p.id, li);
-  list.appendChild(li);
+  list.append(li);
 }
 
-// --- selection + conflicts panel
-const selectionEl = $('#selection');
-const conflictsEl = $('#conflicts');
+// --- Regeln
+const gridSeg = h('div', { class: 'segmented' });
+for (const g of [1, 5, 10, 25]) {
+  const b = h('button', { type: 'button', 'data-grid': String(g) }, `${g} cm`);
+  b.addEventListener('click', () => store.setSettings({ gridSize: g }));
+  gridSeg.append(b);
+}
+pages.get('regeln')!.append(
+  h('p', { class: 'intro' }, 'Lege fest, wie sich die Möbel beim Verschieben verhalten. Konflikte werden immer rot markiert, auch wenn eine Regel ausgeschaltet ist.'),
+  h(
+    'div',
+    { class: 'section' },
+    sectionTitle('Raster', 'Möbel rasten am Raster und an Wänden oder Kanten anderer Möbel ein.'),
+    toggleCard('snap', 'Einrasten', 'Am Raster und an Kanten ausrichten'),
+    h('div', { class: 'row' }, h('span', {}, 'Rastergröße'), gridSeg),
+  ),
+  h(
+    'div',
+    { class: 'section' },
+    sectionTitle('Kollision', 'Eingeschaltete Regeln verhindern, dass ein Möbelstück dorthin geschoben oder gedreht werden kann.'),
+    toggleCard('collideWalls', 'Wände und Heizungen', 'Nichts ragt in Wände oder Heizkörper'),
+    toggleCard('collideFurniture', 'Andere Möbel', 'Möbel können sich nicht überlappen'),
+    toggleCard('respectDoorSwing', 'Türbereich freihalten', 'Der Schwenkbereich der Tür bleibt frei'),
+  ),
+);
+
+// --- Anzeige
+const area = (() => {
+  const o = room.outline;
+  let a = 0;
+  for (let i = 0; i < o.length; i++) {
+    const p = o[i];
+    const q = o[(i + 1) % o.length];
+    a += p.x * q.y - q.x * p.y;
+  }
+  return Math.abs(a) / 2 / 10000;
+})();
+const valueRow = (label: string, value: string) => h('div', { class: 'row' }, h('span', {}, label), h('span', { class: 'value' }, value));
+pages.get('anzeige')!.append(
+  h('p', { class: 'intro' }, 'Hilfen im Grundriss und Details in der 3D-Ansicht.'),
+  h(
+    'div',
+    { class: 'section' },
+    sectionTitle('Hilfen'),
+    toggleCard('showDimensions', 'Abstände zu den Wänden', 'Zeigt die freien Maße um das ausgewählte Möbel'),
+    toggleCard('showCurtains', 'Vorhänge', 'Vorhänge an den Fenstern ein- oder ausblenden'),
+  ),
+  h(
+    'div',
+    { class: 'section' },
+    sectionTitle('Raum', 'Grundriss, Fenster und Tür werden in src/data/room.ts festgelegt.'),
+    valueRow('Grundfläche', `${fmt(area)} m²`),
+    valueRow('Raumhöhe', `${fmt(room.height / 100)} m`),
+    valueRow('Fenster', `${room.windows.length} × ${room.windows[0] ? Math.abs(room.windows[0].to.y - room.windows[0].from.y) : 0} cm`),
+    valueRow('Außenwand', `${Math.max(...room.wallThickness)} cm`),
+  ),
+);
+
+// --- Hilfe
+const helpRow = (what: string, ...keys: string[]) => h('li', {}, h('span', {}, what), h('span', {}, ...keys.flatMap((k, i) => [i ? ' ' : '', h('kbd', {}, k)])));
+pages.get('hilfe')!.append(
+  h('p', { class: 'intro' }, 'Verschieben passiert im Grundriss, die 3D-Ansicht folgt live. Ein Klick auf ein Möbel in 3D wählt es ebenfalls aus.'),
+  h(
+    'div',
+    { class: 'section' },
+    sectionTitle('Bedienung'),
+    h(
+      'ul',
+      { class: 'help-list' },
+      helpRow('Verschieben', 'Ziehen'),
+      helpRow('Drehen um 90°', 'R', 'Doppelklick'),
+      helpRow('Zurückdrehen', 'Shift', 'R'),
+      helpRow('Im Raster schieben', '←', '↑', '→', '↓'),
+      helpRow('Zehn Schritte', 'Shift', 'Pfeil'),
+      helpRow('Auswahl aufheben', 'Esc'),
+      helpRow('Panelbreite zurücksetzen', 'Doppelklick Trenner'),
+    ),
+  ),
+);
+
+showTab();
+
+// ------------------------------------------------------------------ plan overlays
+
+$('#room-info').textContent = (() => {
+  const xs = room.outline.map((p) => p.x);
+  const ys = room.outline.map((p) => p.y);
+  return `${Math.max(...xs) - Math.min(...xs)} × ${Math.max(...ys) - Math.min(...ys)} cm · ${fmt(room.height / 100)} m`;
+})();
+
+const selBar = $('#selection-bar');
+
+// ------------------------------------------------------------------ file toolbar
+
+const fileBar = $('#file-bar');
+const fileInput = $<HTMLInputElement>('#file-import');
+const resetBtn = h('button', { class: 'icon-btn', type: 'button', 'data-tip': 'Startlayout wiederherstellen', 'aria-label': 'Zurücksetzen' }, icon(Undo2, 19));
+const openBtn = h('button', { class: 'pill-btn', type: 'button' }, icon(FolderOpen, 18), h('span', {}, 'Öffnen'));
+const exportBtn = h('button', { class: 'pill-btn primary', type: 'button' }, icon(Download, 18), h('span', {}, 'Exportieren'));
+fileBar.append(resetBtn, openBtn, exportBtn);
+
+resetBtn.addEventListener('click', () => {
+  if (confirm('Layout auf den Ausgangszustand zurücksetzen?')) store.resetLayout();
+});
+openBtn.addEventListener('click', () => fileInput.click());
+exportBtn.addEventListener('click', () => {
+  const data = JSON.stringify(store.exportLayout(), null, 2);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
+  a.download = `cozy-paradise-layout-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+});
+fileInput.addEventListener('change', async () => {
+  const file = fileInput.files?.[0];
+  fileInput.value = '';
+  if (!file) return;
+  try {
+    store.notify(store.importLayout(JSON.parse(await file.text())) ?? 'Layout geladen.');
+  } catch {
+    store.notify('Die Datei konnte nicht gelesen werden.');
+  }
+});
+
+// ------------------------------------------------------------------ render
+
 const toastEl = $('#toast');
 let toastTimer = 0;
 let lastToast = 0;
 
-function renderSidebar() {
+function render() {
   const conflicts = computeConflicts(store.placements, catalog, room);
+  const hasConflict = (id: string) => {
+    const c = conflicts.get(id);
+    return !!c && (c.wall || c.door || c.overlaps.length > 0);
+  };
+
+  // list
   for (const p of store.placements) {
     const li = rows.get(p.id)!;
     li.classList.toggle('selected', store.selected === p.id);
     li.classList.toggle('hidden-item', !!p.hidden);
-    li.querySelector('input')!.checked = !p.hidden;
-    const c = conflicts.get(p.id);
-    li.querySelector('.warn')!.textContent = c && (c.wall || c.door || c.overlaps.length) ? '!' : '';
+    const warn = li.querySelector('.warn')!;
+    warn.replaceChildren(...(hasConflict(p.id) ? [icon(TriangleAlert, 16)] : []));
+    const eye = li.querySelector('.icon-btn')!;
+    eye.replaceChildren(icon(p.hidden ? EyeOff : Eye, 17));
   }
 
+  // selection (editor + floating bar)
   const sel = store.selected ? store.get(store.selected) : null;
+  selectionSection.replaceChildren();
+  selectionSection.hidden = !sel;
+  selBar.replaceChildren();
   if (sel) {
     const def = catalog.get(sel.id)!;
     const r = footprint(def, sel);
-    selectionEl.innerHTML = `
-      <h2>Ausgewählt</h2>
-      <div class="title"></div>
-      <dl>
-        <dt>Maße</dt><dd>${def.w} × ${def.d} × ${def.h} cm</dd>
-        <dt>Position</dt><dd>x ${Math.round(r.minX)} · y ${Math.round(r.minY)} cm</dd>
-        <dt>Drehung</dt><dd>${sel.rot * 90}°</dd>
-      </dl>
-      <div class="row">
-        <button type="button" data-act="ccw" title="Gegen den Uhrzeigersinn (Shift+R)">⟲ 90°</button>
-        <button type="button" data-act="cw" title="Im Uhrzeigersinn (R)">⟳ 90°</button>
-        <button type="button" data-act="hide" class="subtle">Ausblenden</button>
-      </div>`;
-    selectionEl.querySelector('.title')!.textContent = def.name;
+    const btn = (node: IconNode, label: string, fn: () => void, cls = 'soft-btn') => {
+      const b = h('button', { class: cls, type: 'button', 'data-tip': label, 'aria-label': label }, icon(node, 18));
+      if (cls === 'soft-btn') b.append(h('span', {}, label));
+      b.addEventListener('click', fn);
+      return b;
+    };
+    selectionSection.append(
+      sectionTitle(def.name),
+      valueRow('Maße', `${def.w} × ${def.d} × ${def.h} cm`),
+      valueRow('Position', `x ${Math.round(r.minX)} · y ${Math.round(r.minY)} cm`),
+      valueRow('Drehung', `${sel.rot * 90}°`),
+      h(
+        'div',
+        { class: 'selection-actions' },
+        btn(RotateCcw, '−90°', () => store.rotate(sel.id, -1)),
+        btn(RotateCw, '+90°', () => store.rotate(sel.id, 1)),
+        btn(EyeOff, 'Ausblenden', () => store.setHidden(sel.id, true)),
+      ),
+    );
+    selBar.append(
+      h(
+        'div',
+        { class: 'pill selection-pill' },
+        h('span', { class: 'sel-name' }, def.name),
+        h('span', { class: 'divider' }),
+        btn(RotateCcw, 'Gegen den Uhrzeigersinn (Shift+R)', () => store.rotate(sel.id, -1), 'icon-btn'),
+        btn(RotateCw, 'Im Uhrzeigersinn (R)', () => store.rotate(sel.id, 1), 'icon-btn'),
+        btn(EyeOff, 'Ausblenden', () => store.setHidden(sel.id, true), 'icon-btn'),
+      ),
+    );
   } else {
-    selectionEl.innerHTML = '';
+    selBar.append(h('div', { class: 'pill hint-pill' }, 'Möbel anklicken zum Auswählen'));
   }
 
+  // conflicts
   const msgs: string[] = [];
-  const name = (id: string) => catalog.get(id)?.name ?? id;
   const seen = new Set<string>();
   for (const [id, c] of conflicts) {
     if (c.wall) msgs.push(`${name(id)} steht in einer Wand oder Heizung`);
@@ -120,18 +413,19 @@ function renderSidebar() {
       msgs.push(`${name(id)} überlappt ${name(o)}`);
     }
   }
+  conflictSection.replaceChildren(sectionTitle('Konflikte', 'Überlappungen und blockierte Bereiche, unabhängig davon, welche Regeln aktiv sind.'));
   if (msgs.length) {
-    conflictsEl.innerHTML = '<h2>Konflikte</h2><ul></ul>';
-    const ul = conflictsEl.querySelector('ul')!;
-    for (const m of msgs) {
-      const li = document.createElement('li');
-      li.textContent = m;
-      ul.appendChild(li);
-    }
+    conflictSection.append(h('ul', { class: 'conflict-list' }, ...msgs.map((m) => h('li', {}, icon(TriangleAlert, 16), h('span', {}, m)))));
   } else {
-    conflictsEl.innerHTML = '';
+    conflictSection.append(h('p', { class: 'ok-note' }, 'Keine Konflikte, alles passt.'));
   }
 
+  // settings
+  switches.forEach((input, key) => (input.checked = store.settings[key]));
+  gridSeg.classList.toggle('disabled', !store.settings.snap);
+  gridSeg.querySelectorAll<HTMLElement>('button').forEach((b) => b.classList.toggle('active', Number(b.dataset.grid) === store.settings.gridSize));
+
+  // toast
   if (store.message && store.message.at !== lastToast) {
     lastToast = store.message.at;
     toastEl.textContent = store.message.text;
@@ -141,19 +435,11 @@ function renderSidebar() {
   }
 }
 
-selectionEl.addEventListener('click', (e) => {
-  const act = (e.target as HTMLElement).closest('button')?.dataset.act;
-  const id = store.selected;
-  if (!act || !id) return;
-  if (act === 'cw') store.rotate(id, 1);
-  if (act === 'ccw') store.rotate(id, -1);
-  if (act === 'hide') store.setHidden(id, true);
-});
+store.subscribe(render);
+render();
 
-store.subscribe(renderSidebar);
-renderSidebar();
+// ------------------------------------------------------------------ keyboard
 
-// --- keyboard
 window.addEventListener('keydown', (e) => {
   const tag = (e.target as HTMLElement).tagName;
   if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
@@ -178,33 +464,4 @@ window.addEventListener('keydown', (e) => {
     store.moveTo(id, p.x + m[0], p.y + m[1]);
     e.preventDefault();
   }
-});
-
-// --- export / import / reset
-$('#btn-export').addEventListener('click', () => {
-  const data = JSON.stringify(store.exportLayout(), null, 2);
-  const blob = new Blob([data], { type: 'application/json' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
-  a.download = `cozy-paradise-layout-${stamp}.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-});
-
-const fileInput = $<HTMLInputElement>('#file-import');
-fileInput.addEventListener('change', async () => {
-  const file = fileInput.files?.[0];
-  fileInput.value = '';
-  if (!file) return;
-  try {
-    const err = store.importLayout(JSON.parse(await file.text()));
-    store.notify(err ?? 'Layout geladen.');
-  } catch {
-    store.notify('Die Datei konnte nicht gelesen werden.');
-  }
-});
-
-$('#btn-reset').addEventListener('click', () => {
-  if (confirm('Layout auf den Ausgangszustand zurücksetzen?')) store.resetLayout();
 });
