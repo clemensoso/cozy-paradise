@@ -96,6 +96,7 @@ export type FurnitureKind =
   | 'sideboard-shelf'
   | 'round-cabinet'
   | 'pouf'
+  | 'curtain'
   | 'box';
 
 export interface FurnitureDef {
@@ -147,6 +148,12 @@ export interface Settings {
   showCurtains: boolean;
   showDoor: boolean;
   showCornice: boolean;
+  /** Window curtains hang from a rod above the window or from a ceiling track. */
+  curtainMount: 'rod' | 'rail';
+  /** Opaque curtain, open beside the window. */
+  curtainColor: string;
+  /** Light day curtain (sheer), drawn across the window. */
+  sheerColor: string;
 }
 
 export interface Rect {

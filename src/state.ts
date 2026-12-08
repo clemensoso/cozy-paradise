@@ -33,6 +33,9 @@ const defaultSettings: Settings = {
   showCurtains: true,
   showDoor: true,
   showCornice: true,
+  curtainMount: 'rod',
+  curtainColor: '#d9cfc0',
+  sheerColor: '#faf8f3',
 };
 
 type Listener = () => void;

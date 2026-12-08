@@ -5,7 +5,7 @@ import { doorSwing, findEdge, footprintSize, polygonBounds, wallParam, wallSpans
 import type { WallSpan } from './geometry';
 import { icon, Rotate3d, ViewEye, ViewTop, ZoomIn } from './icons';
 import type { IconNode } from 'lucide';
-import { buildModel, mat } from './models';
+import { buildModel, mat, pleatGeometry } from './models';
 import { catalog, Store } from './state';
 
 // Plan (x, y) maps to world (x, z). y is up. Units: cm.
@@ -135,7 +135,16 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
   const frameMat = mat('#fbfaf7', 0.45);
   const sillMat = mat('#e9e4da', 0.35);
   const glassMat = new THREE.MeshStandardMaterial({ color: '#bcd6ea', transparent: true, opacity: 0.22, roughness: 0.05, metalness: 0.1 });
-  const curtainMat = new THREE.MeshStandardMaterial({ color: room.windows[0]?.curtain?.color ?? '#f2ede4', roughness: 1, side: THREE.DoubleSide, transparent: true, opacity: 0.93 });
+  const curtainMat = new THREE.MeshStandardMaterial({ color: store.settings.curtainColor, roughness: 1, side: THREE.DoubleSide });
+  const sheerMat = new THREE.MeshStandardMaterial({
+    color: store.settings.sheerColor,
+    roughness: 1,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+  });
+  const trackMat = mat('#ecebe7', 0.4);
   const rodMat = new THREE.MeshStandardMaterial({ color: '#2b2a28', roughness: 0.35, metalness: 0.8 });
 
   // --- walls
@@ -145,6 +154,8 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
   const wallEnds: { a: THREE.Group; b: THREE.Group }[] = [];
   const corniceGroups: THREE.Group[] = [];
   const curtainGroups: THREE.Group[] = [];
+  const rodGroups: THREE.Group[] = [];
+  const railGroups: THREE.Group[] = [];
 
   spans.forEach((w, i) => {
     const T = w.thickness;
@@ -223,39 +234,62 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
       // stone sill inside the niche, flush with the wall
       along(s0 - 1, s1 + 1, win.sill - 4, win.sill, -1.5, D, sillMat);
 
-      // curtains (open, beside the niche)
+      // curtains: a light day curtain drawn across the window, an opaque pair open beside it.
+      // Built for both mounts (rod above the window / ceiling track), the setting picks one.
       const cur = win.curtain;
       if (cur) {
         const cg = new THREE.Group();
         full.add(cg);
         curtainGroups.push(cg);
-        const panelH = cur.rodHeight - 6;
+        const r0 = s0 - cur.panelWidth - 6;
+        const r1 = s1 + cur.panelWidth + 6;
         const panels: [number, number][] = [
           [s0 - cur.panelWidth + cur.overlap, s0 + cur.overlap],
           [s1 - cur.overlap, s1 - cur.overlap + cur.panelWidth],
         ];
-        for (const [p0, p1] of panels) {
-          const m = new THREE.Mesh(curtainGeometry(p1 - p0, panelH), curtainMat);
-          m.position.set((p0 + p1) / 2, 1.5, cur.offset);
-          m.applyMatrix4(basis);
-          m.castShadow = true;
-          m.receiveShadow = true;
-          cg.add(m);
+        const hang = (g: THREE.Group, p0: number, p1: number, h: number, z: number, m: THREE.Material, sheer: boolean) => {
+          const mesh = new THREE.Mesh(sheer ? pleatGeometry(p1 - p0, h, 1.8, 7) : curtainGeometry(p1 - p0, h), m);
+          mesh.position.set((p0 + p1) / 2, 1.5, z);
+          mesh.applyMatrix4(basis);
+          mesh.castShadow = !sheer;
+          mesh.receiveShadow = true;
+          g.add(mesh);
+        };
+        const layers = (g: THREE.Group, h: number, zSheer: number, zOpaque: number) => {
+          hang(g, s0 - 6, s1 + 6, h, zSheer, sheerMat, true);
+          for (const [p0, p1] of panels) hang(g, p0, p1, h, zOpaque, curtainMat, false);
+        };
+
+        // rod: double rod on wall brackets above the window
+        const rodG = new THREE.Group();
+        cg.add(rodG);
+        rodGroups.push(rodG);
+        const zS = cur.offset;
+        const zO = cur.offset + 7;
+        layers(rodG, cur.rodHeight - 6, zS, zO);
+        for (const z of [zS, zO]) {
+          const rod = new THREE.Mesh(new THREE.CylinderGeometry(z === zO ? 1.3 : 0.9, z === zO ? 1.3 : 0.9, r1 - r0, 10), rodMat);
+          rod.rotation.z = Math.PI / 2;
+          rod.position.set((r0 + r1) / 2, cur.rodHeight, z);
+          rod.applyMatrix4(basis);
+          rodG.add(rod);
         }
-        const r0 = s0 - cur.panelWidth - 6;
-        const r1 = s1 + cur.panelWidth + 6;
-        const rod = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, r1 - r0, 10), rodMat);
-        rod.rotation.z = Math.PI / 2;
-        rod.position.set((r0 + r1) / 2, cur.rodHeight, cur.offset);
-        rod.applyMatrix4(basis);
-        cg.add(rod);
         for (const s of [r0, r1]) {
           const knob = new THREE.Mesh(new THREE.SphereGeometry(2.6, 10, 8), rodMat);
-          knob.position.set(s, cur.rodHeight, cur.offset);
+          knob.position.set(s, cur.rodHeight, zO);
           knob.applyMatrix4(basis);
-          cg.add(knob);
-          along(s + (s === r0 ? 4 : -6), s + (s === r0 ? 6 : -4), cur.rodHeight - 2, cur.rodHeight + 2, -cur.offset, 0, rodMat, false, cg);
+          rodG.add(knob);
+          along(s + (s === r0 ? 4 : -6), s + (s === r0 ? 6 : -4), cur.rodHeight - 2, cur.rodHeight + 2, -zO, 0, rodMat, false, rodG);
         }
+
+        // ceiling track: two slim rails in front of the cornice, fabric from floor to ceiling
+        const railG = new THREE.Group();
+        cg.add(railG);
+        railGroups.push(railG);
+        const zRS = 14;
+        const zRO = 21;
+        layers(railG, H - 5.5, zRS, zRO);
+        for (const z of [zRS, zRO]) along(r0, r1, H - 2.5, H - 0.2, -(z + 1.5), -(z - 1.5), trackMat, false, railG);
       }
     }
 
@@ -614,6 +648,10 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
       g.rotation.y = (-p.rot * Math.PI) / 2;
     }
     curtainGroups.forEach((g) => (g.visible = store.settings.showCurtains));
+    rodGroups.forEach((g) => (g.visible = store.settings.curtainMount === 'rod'));
+    railGroups.forEach((g) => (g.visible = store.settings.curtainMount === 'rail'));
+    curtainMat.color.set(store.settings.curtainColor);
+    sheerMat.color.set(store.settings.sheerColor);
     corniceGroups.forEach((g) => (g.visible = store.settings.showCornice));
     doorLeaves.forEach((g) => (g.visible = store.settings.showDoor));
     const sel = store.selected ? store.get(store.selected) : null;

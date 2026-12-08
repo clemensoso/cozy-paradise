@@ -8,7 +8,7 @@ import type { FurnitureDef, Placement } from '../types';
  *
  * Kinds: bed, sofa, armchair, table, desk, chair, wardrobe, open-wardrobe, shelf,
  *        sideboard, sideboard-shelf, nightstand, trestle-table, shell-chair,
- *        glass-table, rug, plant, lamp, box
+ *        glass-table, rug, curtain, plant, lamp, box
  */
 export const furniture: FurnitureDef[] = [
   // Eiermann trestle frame, black; white top 180 x 90
@@ -34,6 +34,8 @@ export const furniture: FurnitureDef[] = [
   { id: 'nachttisch-braun', name: 'Nachttisch braun', kind: 'nightstand', w: 40, d: 35, h: 55, color: '#6e4a32', desc: 'Eckig, drei Schubladen' },
   // Togo-style ottoman, white; size estimated
   { id: 'hocker', name: 'Hocker (Togo)', kind: 'pouf', w: 87, d: 100, h: 36, color: '#efeeea', desc: 'Fußablage im Togo-Stil, weiß' },
+  // Curtain on a ceiling track in front of both PAX (2 × 100 cm), floor to ceiling (room height 350)
+  { id: 'vorhang-schrank', name: 'Vorhang Kleiderschrank', kind: 'curtain', w: 200, d: 10, h: 350, color: '#e4dccf', desc: 'Deckenschiene, bis unter die Decke' },
   // Rugs: lie on the floor, ignored by furniture collisions. Slightly different heights so they stack cleanly.
   { id: 'teppich-perser', name: 'Teppich Perser', kind: 'rug', w: 140, d: 200, h: 1.2, color: '#8b2e2a', variant: 'persian', floor: true, desc: 'Perser, rot mit Medaillon' },
   { id: 'teppich-lohals', name: 'Teppich Lohals', kind: 'rug', w: 160, d: 230, h: 1.0, color: '#c4a274', variant: 'jute', floor: true, desc: 'IKEA LOHALS, Jute' },
@@ -47,6 +49,7 @@ export const defaultLayout: Placement[] = [
   { id: 'nachttisch-braun', x: 346, y: 17.5, rot: 0 },
   { id: 'pax-1', x: 418, y: 25, rot: 0 },
   { id: 'pax-2', x: 518, y: 25, rot: 0 },
+  { id: 'vorhang-schrank', x: 468, y: 55, rot: 0 },
   { id: 'teak-schrank', x: 557, y: 120, rot: 1 },
   { id: 'tisch', x: 65, y: 203, rot: 3 },
   { id: 'stuhl', x: 135, y: 203, rot: 1 },

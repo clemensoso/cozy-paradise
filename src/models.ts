@@ -567,6 +567,31 @@ function deskLamp(g: THREE.Object3D, x: number, y: number, z: number) {
   warmLight(g, lp.x, lp.y, lp.z, 7000);
 }
 
+/** Pleated fabric hanging from y = 0 upwards: x = width, z = folds. */
+export function pleatGeometry(width: number, height: number, amp = 2.6, foldWidth = 9): THREE.BufferGeometry {
+  const segs = Math.max(4, Math.round(width / 3));
+  const geo = new THREE.PlaneGeometry(width, height, segs, 1);
+  const pos = geo.attributes.position;
+  const folds = Math.max(2, Math.round(width / foldWidth));
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    pos.setZ(i, Math.sin(((x + width / 2) / width) * folds * Math.PI * 2) * amp);
+  }
+  geo.translate(0, height / 2, 0);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Floor-to-ceiling curtain on a ceiling track, closed across its full width. */
+function curtain(g: THREE.Group, f: FurnitureDef) {
+  const track = mat('#ecebe7', 0.4);
+  box(g, f.w + 4, 2.5, 4, 0, f.h - 2.5, 0, track);
+  const fabric = new THREE.MeshStandardMaterial({ color: f.color, roughness: 1, side: THREE.DoubleSide });
+  const cloth = new THREE.Mesh(pleatGeometry(f.w, f.h - 4.5, Math.min(3.2, f.d / 2 - 0.5), 10), fabric);
+  cloth.position.y = 1;
+  g.add(cloth);
+}
+
 function plant(g: THREE.Group, f: FurnitureDef) {
   const r = Math.min(f.w, f.d) / 2;
   const potH = Math.min(f.h * 0.3, 40);
@@ -645,6 +670,9 @@ export function buildModel(f: FurnitureDef): THREE.Group {
       break;
     case 'pouf':
       pouf(g, f);
+      break;
+    case 'curtain':
+      curtain(g, f);
       break;
     case 'plant':
       plant(g, f);

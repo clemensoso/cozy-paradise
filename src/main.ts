@@ -331,6 +331,34 @@ const area = (() => {
   return Math.abs(a) / 2 / 10000;
 })();
 const valueRow = (label: string, value: string) => h('div', { class: 'row' }, h('span', {}, label), h('span', { class: 'value' }, value));
+// window curtains: mount + colours
+const mountSeg = h('div', { class: 'segmented' });
+for (const [m, label] of [
+  ['rod', 'Stange'],
+  ['rail', 'Schiene'],
+] as const) {
+  const b = h('button', { type: 'button', 'data-mount': m }, label);
+  b.addEventListener('click', () => store.setSettings({ curtainMount: m }));
+  mountSeg.append(b);
+}
+const colorInputs: { key: 'curtainColor' | 'sheerColor'; input: HTMLInputElement }[] = [];
+const colorRow = (key: 'curtainColor' | 'sheerColor', label: string, sub: string, presets: string[]) => {
+  const input = h('input', { type: 'color', 'aria-label': label });
+  input.addEventListener('input', () => store.setSettings({ [key]: input.value }));
+  colorInputs.push({ key, input });
+  const swatches = h('div', { class: 'swatches' });
+  for (const c of presets) {
+    const b = h('button', { type: 'button', class: 'swatch-btn', title: c, 'aria-label': c });
+    b.style.background = c;
+    b.dataset.color = c;
+    b.addEventListener('click', () => store.setSettings({ [key]: c }));
+    swatches.append(b);
+  }
+  const picker = h('label', { class: 'swatch-btn custom', title: 'Eigene Farbe' }, input);
+  swatches.append(picker);
+  return h('div', { class: 'color-row' }, h('div', { class: 'text' }, h('strong', {}, label), h('small', {}, sub)), swatches);
+};
+
 pages.get('anzeige')!.append(
   h('p', { class: 'intro' }, 'Hilfen im Grundriss und Details in der 3D-Ansicht.'),
   h(
@@ -338,9 +366,17 @@ pages.get('anzeige')!.append(
     { class: 'section' },
     sectionTitle('Hilfen'),
     toggleCard('showDimensions', 'Abstände zu den Wänden', 'Zeigt die freien Maße um das ausgewählte Möbel'),
-    toggleCard('showCurtains', 'Vorhänge', 'Vorhänge an den Fenstern ein- oder ausblenden'),
     toggleCard('showDoor', 'Tür', 'Türblatt und Schwenkbogen ein- oder ausblenden'),
     toggleCard('showCornice', 'Stuck', 'Stuckleisten unter der Decke in 3D'),
+  ),
+  h(
+    'div',
+    { class: 'section' },
+    sectionTitle('Vorhänge', 'An jedem Fenster hängen zwei Lagen: ein heller Tagesvorhang vor dem Fenster und ein blickdichtes Paar seitlich daneben.'),
+    toggleCard('showCurtains', 'Vorhänge anzeigen', 'An den Fenstern ein- oder ausblenden'),
+    h('div', { class: 'row' }, h('span', {}, 'Aufhängung'), mountSeg),
+    colorRow('curtainColor', 'Blickdicht', 'Seitliche Bahnen', ['#d9cfc0', '#8f8a80', '#4a5a4f', '#2f3a4d', '#7a3b2e', '#1f1f1f']),
+    colorRow('sheerColor', 'Tagesvorhang', 'Leicht, vor dem Fenster', ['#faf8f3', '#efe7d8', '#e6ebe7', '#ece4e2']),
   ),
   h(
     'div',
@@ -513,6 +549,22 @@ function render() {
   // settings
   switches.forEach((input, key) => (input.checked = store.settings[key]));
   gridSeg.classList.toggle('disabled', !store.settings.snap);
+  mountSeg.querySelectorAll<HTMLElement>('button').forEach((b) => b.classList.toggle('active', b.dataset.mount === store.settings.curtainMount));
+  mountSeg.classList.toggle('disabled', !store.settings.showCurtains);
+  for (const { key, input } of colorInputs) {
+    const val = store.settings[key];
+    if (input.value !== val) input.value = val;
+    const sw = input.closest('.swatches')!;
+    let preset = false;
+    sw.querySelectorAll<HTMLElement>('[data-color]').forEach((b) => {
+      const on = b.dataset.color === val;
+      preset ||= on;
+      b.classList.toggle('active', on);
+    });
+    const custom = sw.querySelector<HTMLElement>('.custom')!;
+    custom.classList.toggle('active', !preset);
+    custom.style.setProperty('--c', val);
+  }
   gridSeg.querySelectorAll<HTMLElement>('button').forEach((b) => b.classList.toggle('active', Number(b.dataset.grid) === store.settings.gridSize));
 
   // toast

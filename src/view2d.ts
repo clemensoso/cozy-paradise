@@ -91,6 +91,12 @@ function drawSymbol(g: SVGGElement, def: FurnitureDef) {
     case 'nightstand':
       el('line', { x1: -w / 2, x2: w / 2, y1: -d / 2 + 3, y2: -d / 2 + 3, ...line }, g);
       break;
+    case 'curtain': {
+      const pts: string[] = [];
+      for (let x = -w / 2, k = 0; x <= w / 2 + 0.01; x += 4, k++) pts.push(`${Math.min(x, w / 2)},${k % 2 ? 2 : -2}`);
+      el('polyline', { points: pts.join(' '), ...line, 'stroke-linejoin': 'round' }, g);
+      break;
+    }
     case 'round-cabinet':
       el('circle', { r: w / 2 - 5, ...line }, g);
       break;
@@ -177,14 +183,23 @@ export function createPlan2D(container: HTMLElement, store: Store) {
     if (cur) {
       const g = el('g', { class: 'curtain' }, gRoom);
       curtainEls.push(g);
-      wallLine(w, s0 - cur.panelWidth - 6, s1 + cur.panelWidth + 6, -cur.offset, { stroke: '#8c847a', 'stroke-width': 1 }, g);
-      for (const [p0, p1] of [
-        [s0 - cur.panelWidth + cur.overlap, s0 + cur.overlap],
-        [s1 - cur.overlap, s1 - cur.overlap + cur.panelWidth],
-      ]) {
+      const zig = (p0: number, p1: number, off: number, amp: number, parent: SVGGElement, layer: 'sheer' | 'opaque') => {
         const pts: Point[] = [];
-        for (let sx = p0, k = 0; sx <= p1 + 0.01; sx += 3.4, k++) pts.push(wallPoint(w, Math.min(sx, p1), -cur.offset + (k % 2 ? 2.6 : -2.6)));
-        el('polyline', { points: pts.map((p) => `${p.x},${p.y}`).join(' '), fill: 'none', stroke: '#a39a8d', 'stroke-width': 1.2, 'stroke-linejoin': 'round' }, g);
+        for (let sx = p0, k = 0; sx <= p1 + 0.01; sx += 3.4, k++) pts.push(wallPoint(w, Math.min(sx, p1), off + (k % 2 ? amp : -amp)));
+        const pl = el('polyline', { points: pts.map((p) => `${p.x},${p.y}`).join(' '), fill: 'none', 'stroke-width': layer === 'sheer' ? 0.9 : 1.4, 'stroke-linejoin': 'round' }, parent);
+        pl.dataset.layer = layer;
+      };
+      // same two layers for both mounts; only the distance from the wall differs
+      for (const [mount, offS, offO] of [
+        ['rod', cur.offset, cur.offset + 7],
+        ['rail', 14, 21],
+      ] as const) {
+        const mg = el('g', {}, g);
+        mg.dataset.mount = mount;
+        wallLine(w, s0 - cur.panelWidth - 6, s1 + cur.panelWidth + 6, -offO, { stroke: '#8c847a', 'stroke-width': 1 }, mg);
+        zig(s0 - 6, s1 + 6, -offS, 1.6, mg, 'sheer');
+        zig(s0 - cur.panelWidth + cur.overlap, s0 + cur.overlap, -offO, 2.6, mg, 'opaque');
+        zig(s1 - cur.overlap, s1 - cur.overlap + cur.panelWidth, -offO, 2.6, mg, 'opaque');
       }
     }
   }
@@ -237,7 +252,7 @@ export function createPlan2D(container: HTMLElement, store: Store) {
       drawSymbol(rotor, def);
     }
     // front marker (not for pieces without a clear front)
-    if (!['rug', 'pouf', 'round-cabinet'].includes(def.kind))
+    if (!['rug', 'pouf', 'round-cabinet', 'curtain'].includes(def.kind))
       el('line', { x1: -def.w / 2 + 4, x2: def.w / 2 - 4, y1: def.d / 2 - 2, y2: def.d / 2 - 2, class: 'front-mark' }, rotor);
     const label = el('text', { class: 'item-label' }, root);
     label.textContent = def.name;
@@ -299,7 +314,13 @@ export function createPlan2D(container: HTMLElement, store: Store) {
     const conflicts = computeConflicts(store.placements, catalog, room);
     const s = store.settings;
     swingAreas.forEach((a) => a.classList.toggle('active', s.respectDoorSwing));
-    curtainEls.forEach((c) => (c.style.display = s.showCurtains ? '' : 'none'));
+    curtainEls.forEach((c) => {
+      c.style.display = s.showCurtains ? '' : 'none';
+      c.querySelectorAll<SVGGElement>('[data-mount]').forEach((m) => (m.style.display = m.dataset.mount === s.curtainMount ? '' : 'none'));
+      c.querySelectorAll<SVGPolylineElement>('[data-layer]').forEach((l) =>
+        l.setAttribute('stroke', l.dataset.layer === 'sheer' ? darken(s.sheerColor, 0.3) : darken(s.curtainColor, 0.35)),
+      );
+    });
     doorEls.forEach((d) => (d.style.display = s.showDoor ? '' : 'none'));
     for (const p of store.placements) {
       const v = items.get(p.id);
