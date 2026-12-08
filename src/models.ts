@@ -338,12 +338,9 @@ function openWardrobe(g: THREE.Group, f: FurnitureDef) {
       const y = 9.8 + k * step;
       box(g, inW, t, d - 2, 0, y, 1, white);
     }
-    const lampRow = 3;
     for (let k = 0; k < rows; k++) {
       const y = 9.8 + k * step + t;
-      const withLamp = f.lamp === 'globe' && k === lampRow;
-      stacks(g, rnd, pick, withLamp ? -inW / 2 + 34 : -inW / 2 + 4, inW / 2 - 4, y, Math.max(2, Math.floor((step - 8) / 4.6)));
-      if (withLamp) globeLamp(g, -inW / 2 + 16, y, 3);
+      stacks(g, rnd, pick, -inW / 2 + 4, inW / 2 - 4, y, Math.max(2, Math.floor((step - 8) / 4.6)));
     }
   }
 }
@@ -390,11 +387,15 @@ function sideboardShelf(g: THREE.Group, f: FurnitureDef) {
   for (const x of rails) box(g, 2.6, f.h - top - 8, 1.4, x, top + 8, back + 0.7, railMat);
   const shelfYs = [top + 42, top + 82, top + 122, top + 162].filter((y) => y < f.h - 2);
   const rnd = hash(f.id);
-  for (const y of shelfYs) {
-    box(g, shelfW, 2, shelfD, 0, y, back + 1.4 + shelfD / 2, white);
+  shelfYs.forEach((y, i) => {
+    const zMid = back + 1.4 + shelfD / 2;
+    box(g, shelfW, 2, shelfD, 0, y, zMid, white);
     for (const x of rails) box(g, 1.4, 7, shelfD - 8, x, y - 7, back + 1.4 + (shelfD - 8) / 2, railMat);
-    decorShelf(g, rnd, -shelfW / 2 + 10, shelfW / 2 - 10, y + 2, back + 1.4 + shelfD / 2);
-  }
+    // large opal globe on the second shelf, left; decoration only to its right
+    const withLamp = f.lamp === 'globe' && i === 1;
+    if (withLamp) globeLamp(g, -shelfW / 2 + 36, y + 2, zMid + 1, 16);
+    decorShelf(g, rnd, withLamp ? -shelfW / 2 + 62 : -shelfW / 2 + 10, shelfW / 2 - 10, y + 2, zMid);
+  });
   decorShelf(g, rnd, -f.w / 2 + 12, f.w / 2 - 12, top, 0);
 }
 
@@ -521,11 +522,11 @@ function noShadow(o: THREE.Object3D) {
 
 /** Opal glass sphere on a small base, standing on a shelf. */
 function globeLamp(g: THREE.Object3D, x: number, y: number, z: number, r = 11) {
-  cyl(g, 4, 5, 2.5, x, y, z, mat('#2d2d2d', 0.4), 16);
+  cyl(g, r * 0.36, r * 0.45, 2.5, x, y, z, mat('#2d2d2d', 0.4), 20);
   const ball = new THREE.Mesh(new THREE.SphereGeometry(r, 32, 20), glow);
   ball.position.set(x, y + 2.5 + r, z);
   g.add(noShadow(ball));
-  warmLight(g, x, y + 2.5 + r, z + r + 4, 12000);
+  warmLight(g, x, y + 2.5 + r, z + r + 6, 16000);
 }
 
 /** Mushroom table lamp (white dome on a slim stem). */

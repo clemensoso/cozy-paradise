@@ -17,13 +17,13 @@ export const furniture: FurnitureDef[] = [
   { id: 'stuhl', name: 'Stuhl', kind: 'shell-chair', w: 46, d: 50, h: 78, color: '#151515', desc: 'Chromgestell, schwarze Holzschale' },
   // IKEA PAX, open without doors
   { id: 'pax-1', name: 'PAX 1 (offen)', kind: 'open-wardrobe', w: 100, d: 50, h: 230, color: '#f5f4f0', variant: 'hanging', desc: 'IKEA PAX ohne Türen, Kleiderstange' },
-  { id: 'pax-2', name: 'PAX 2 (offen)', kind: 'open-wardrobe', w: 100, d: 50, h: 230, color: '#f5f4f0', variant: 'shelves', desc: 'IKEA PAX ohne Türen, Fachböden', lamp: 'globe' },
+  { id: 'pax-2', name: 'PAX 2 (offen)', kind: 'open-wardrobe', w: 100, d: 50, h: 230, color: '#f5f4f0', variant: 'shelves', desc: 'IKEA PAX ohne Türen, Fachböden' },
   // Bruner teak wardrobe; height estimated
   { id: 'teak-schrank', name: 'Teak-Schrank (Bruner)', kind: 'wardrobe', w: 100, d: 50, h: 180, color: '#93593a', variant: 'teak', desc: 'Bruner, Teak, mit Türen' },
   // IKEA KIVIK 3-seater, white (228 x 95 x 83)
   { id: 'sofa', name: 'Sofa (Kivik 3er)', kind: 'sofa', w: 228, d: 95, h: 83, color: '#ecebe6', variant: 'kivik', desc: 'IKEA KIVIK 3er, weiß' },
   // IKEA BESTÅ 180 wide, wall-mounted, with 4 white shelves on wall rails (160 wide) above; moves as one piece
-  { id: 'besta', name: 'Bestå + Wandregal', kind: 'sideboard-shelf', w: 180, d: 42, h: 260, color: '#f6f5f2', desc: 'IKEA BESTÅ mit vier Wandregalen' },
+  { id: 'besta', name: 'Bestå + Wandregal', kind: 'sideboard-shelf', w: 180, d: 42, h: 260, color: '#f6f5f2', desc: 'IKEA BESTÅ mit vier Wandregalen', lamp: 'globe' },
   // IKEA MALM 140 x 200 (outer size 156 x 209), oak veneer
   { id: 'bett', name: 'Bett (Malm 140×200)', kind: 'bed', w: 156, d: 209, h: 100, color: '#c9a47b', accent: '#f3f1ec', variant: 'malm', desc: 'IKEA MALM, Eiche, 140 × 200' },
   // Bent glass coffee table with a second level; size estimated
