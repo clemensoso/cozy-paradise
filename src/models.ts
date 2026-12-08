@@ -584,7 +584,7 @@ export function pleatGeometry(width: number, height: number, amp = 2.6, foldWidt
 
 /** Floor-to-ceiling curtain on a ceiling track, closed across its full width. */
 function curtain(g: THREE.Group, f: FurnitureDef) {
-  const track = mat('#ecebe7', 0.4);
+  const track = mat('#fbfaf7', 0.4);
   box(g, f.w + 4, 2.5, 4, 0, f.h - 2.5, 0, track);
   const fabric = new THREE.MeshStandardMaterial({ color: f.color, roughness: 1, side: THREE.DoubleSide });
   const cloth = new THREE.Mesh(pleatGeometry(f.w, f.h - 4.5, Math.min(3.2, f.d / 2 - 0.5), 10), fabric);

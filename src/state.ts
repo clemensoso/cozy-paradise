@@ -36,6 +36,7 @@ const defaultSettings: Settings = {
   curtainMount: 'rod',
   curtainColor: '#d9cfc0',
   sheerColor: '#faf8f3',
+  sheerClosed: true,
 };
 
 type Listener = () => void;

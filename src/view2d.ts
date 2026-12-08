@@ -197,7 +197,13 @@ export function createPlan2D(container: HTMLElement, store: Store) {
         const mg = el('g', {}, g);
         mg.dataset.mount = mount;
         wallLine(w, s0 - cur.panelWidth - 6, s1 + cur.panelWidth + 6, -offO, { stroke: '#8c847a', 'stroke-width': 1 }, mg);
-        zig(s0 - 6, s1 + 6, -offS, 1.6, mg, 'sheer');
+        const shut = el('g', {}, mg);
+        shut.dataset.sheer = 'closed';
+        zig(s0 - 6, s1 + 6, -offS, 1.6, shut, 'sheer');
+        const open = el('g', {}, mg);
+        open.dataset.sheer = 'open';
+        zig(s0 - cur.panelWidth + cur.overlap + 3, s0 + cur.overlap + 3, -offS, 1.6, open, 'sheer');
+        zig(s1 - cur.overlap - 3, s1 - cur.overlap + cur.panelWidth - 3, -offS, 1.6, open, 'sheer');
         zig(s0 - cur.panelWidth + cur.overlap, s0 + cur.overlap, -offO, 2.6, mg, 'opaque');
         zig(s1 - cur.overlap, s1 - cur.overlap + cur.panelWidth, -offO, 2.6, mg, 'opaque');
       }
@@ -317,6 +323,7 @@ export function createPlan2D(container: HTMLElement, store: Store) {
     curtainEls.forEach((c) => {
       c.style.display = s.showCurtains ? '' : 'none';
       c.querySelectorAll<SVGGElement>('[data-mount]').forEach((m) => (m.style.display = m.dataset.mount === s.curtainMount ? '' : 'none'));
+      c.querySelectorAll<SVGGElement>('[data-sheer]').forEach((m) => (m.style.display = (m.dataset.sheer === 'closed') === s.sheerClosed ? '' : 'none'));
       c.querySelectorAll<SVGPolylineElement>('[data-layer]').forEach((l) =>
         l.setAttribute('stroke', l.dataset.layer === 'sheer' ? darken(s.sheerColor, 0.3) : darken(s.curtainColor, 0.35)),
       );

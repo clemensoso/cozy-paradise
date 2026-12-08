@@ -152,8 +152,10 @@ export interface Settings {
   curtainMount: 'rod' | 'rail';
   /** Opaque curtain, open beside the window. */
   curtainColor: string;
-  /** Light day curtain (sheer), drawn across the window. */
+  /** Light day curtain (sheer). */
   sheerColor: string;
+  /** Day curtain drawn across the window (true) or gathered beside it. */
+  sheerClosed: boolean;
 }
 
 export interface Rect {

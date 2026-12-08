@@ -375,8 +375,9 @@ pages.get('anzeige')!.append(
     sectionTitle('Vorhänge', 'An jedem Fenster hängen zwei Lagen: ein heller Tagesvorhang vor dem Fenster und ein blickdichtes Paar seitlich daneben.'),
     toggleCard('showCurtains', 'Vorhänge anzeigen', 'An den Fenstern ein- oder ausblenden'),
     h('div', { class: 'row' }, h('span', {}, 'Aufhängung'), mountSeg),
-    colorRow('curtainColor', 'Blickdicht', 'Seitliche Bahnen', ['#d9cfc0', '#8f8a80', '#4a5a4f', '#2f3a4d', '#7a3b2e', '#1f1f1f']),
-    colorRow('sheerColor', 'Tagesvorhang', 'Leicht, vor dem Fenster', ['#faf8f3', '#efe7d8', '#e6ebe7', '#ece4e2']),
+    toggleCard('sheerClosed', 'Tagesvorhang zugezogen', 'Aus: seitlich zusammengeschoben'),
+    colorRow('curtainColor', 'Blickdicht', 'Seitliche Bahnen', ['#d9cfc0', '#ecd3cf', '#8f8a80', '#4a5a4f', '#2f3a4d', '#7a3b2e', '#1f1f1f']),
+    colorRow('sheerColor', 'Tagesvorhang', 'Leicht und halbtransparent', ['#faf8f3', '#efe7d8', '#e6ebe7', '#ece4e2']),
   ),
   h(
     'div',

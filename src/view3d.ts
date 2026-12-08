@@ -144,7 +144,7 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
     opacity: 0.55,
     depthWrite: false,
   });
-  const trackMat = mat('#ecebe7', 0.4);
+  const trackMat = mat('#fbfaf7', 0.4);
   const rodMat = new THREE.MeshStandardMaterial({ color: '#2b2a28', roughness: 0.35, metalness: 0.8 });
 
   // --- walls
@@ -155,6 +155,8 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
   const corniceGroups: THREE.Group[] = [];
   const curtainGroups: THREE.Group[] = [];
   const rodGroups: THREE.Group[] = [];
+  const sheerClosedGroups: THREE.Group[] = [];
+  const sheerOpenGroups: THREE.Group[] = [];
   const railGroups: THREE.Group[] = [];
 
   spans.forEach((w, i) => {
@@ -256,7 +258,14 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
           g.add(mesh);
         };
         const layers = (g: THREE.Group, h: number, zSheer: number, zOpaque: number) => {
-          hang(g, s0 - 6, s1 + 6, h, zSheer, sheerMat, true);
+          // day curtain: one sheet across the window, or two gathered panels beside it (behind the opaque ones)
+          const closed = new THREE.Group();
+          const open = new THREE.Group();
+          g.add(closed, open);
+          sheerClosedGroups.push(closed);
+          sheerOpenGroups.push(open);
+          hang(closed, s0 - 6, s1 + 6, h, zSheer, sheerMat, true);
+          for (const [p0, p1] of panels) hang(open, p0 + (p0 < s0 ? 3 : -3), p1 + (p0 < s0 ? 3 : -3), h, zSheer, sheerMat, true);
           for (const [p0, p1] of panels) hang(g, p0, p1, h, zOpaque, curtainMat, false);
         };
 
@@ -650,6 +659,8 @@ export function createView3D(container: HTMLElement, viewBar: HTMLElement, store
     curtainGroups.forEach((g) => (g.visible = store.settings.showCurtains));
     rodGroups.forEach((g) => (g.visible = store.settings.curtainMount === 'rod'));
     railGroups.forEach((g) => (g.visible = store.settings.curtainMount === 'rail'));
+    sheerClosedGroups.forEach((g) => (g.visible = store.settings.sheerClosed));
+    sheerOpenGroups.forEach((g) => (g.visible = !store.settings.sheerClosed));
     curtainMat.color.set(store.settings.curtainColor);
     sheerMat.color.set(store.settings.sheerColor);
     corniceGroups.forEach((g) => (g.visible = store.settings.showCornice));
